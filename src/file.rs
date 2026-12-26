@@ -3,15 +3,14 @@
 //! delete it, every worktree shares it, and git can't commit it.
 
 use std::fs;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
 
 use crate::exit;
 use crate::settings::{
-    Project, assigned_name, assigned_names, create_private_dir, sh_quote, source_values,
-    write_private,
+    Project, assigned_name, assigned_names, create_private_dir, private_options, set_private,
+    sh_quote, source_values, symlink_file, write_private,
 };
 use crate::store::{Store, ValueSource};
 
@@ -130,23 +129,18 @@ impl Store for FileStore<'_> {
             }
         }
         if !env_file.is_file() {
-            let mut f = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&env_file)?;
+            let mut f = private_options().open(&env_file)?;
             std::io::Write::write_all(&mut f, example.text().as_bytes())?;
             println!("Created {} from example.env.", env_file.display());
         }
-        fs::set_permissions(&env_file, fs::Permissions::from_mode(0o600))?;
+        set_private(&env_file)?;
 
         // (Re)link: fixes missing, broken, or absolute links. A relative link
         // keeps working when the repo moves.
         if fs::symlink_metadata(&dotenv).is_ok() {
             fs::remove_file(&dotenv)?;
         }
-        std::os::unix::fs::symlink(relative(&env_file, &root), &dotenv)
-            .context("Can't link .env")?;
+        symlink_file(&relative(&env_file, &root), &dotenv).context("Can't link .env")?;
 
         // Append settings that example.env has and the file lacks
         let mut text = fs::read_to_string(&env_file)?;

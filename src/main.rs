@@ -18,7 +18,6 @@ mod ui;
 
 use std::collections::HashSet;
 use std::io::IsTerminal;
-use std::os::unix::process::CommandExt;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
@@ -455,10 +454,18 @@ fn run(cli: Cli) -> Result<()> {
 
         Cmd::Run { command } => {
             let values = resolve(&project, store.as_ref())?;
-            let err = std::process::Command::new(&command[0])
-                .args(&command[1..])
-                .envs(values)
-                .exec();
+            let mut cmd = std::process::Command::new(&command[0]);
+            cmd.args(&command[1..]).envs(values);
+            #[cfg(unix)]
+            let err = {
+                use std::os::unix::process::CommandExt;
+                cmd.exec()
+            };
+            #[cfg(not(unix))]
+            let err = match cmd.status() {
+                Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+                Err(err) => err,
+            };
             return Err(exit(127, format!("{}: {err}", command[0])));
         }
 

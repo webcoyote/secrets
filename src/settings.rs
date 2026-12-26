@@ -178,10 +178,13 @@ impl Project {
 
 /// Create DIR (mode 700) if it's missing.
 pub fn create_private_dir(dir: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
     if !dir.is_dir() {
         fs::create_dir_all(dir)?;
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+        }
     }
     Ok(())
 }
@@ -251,16 +254,11 @@ pub fn source_values(files: &[&Path], names: &[String]) -> Result<HashMap<String
 /// Write TEXT to PATH with mode 600, replacing it atomically: a new file in
 /// the same directory, renamed over the old one.
 pub fn write_private(path: &Path, text: &str) -> Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
     let dir = path.parent().context("no parent directory")?;
     let name = path.file_name().context("no file name")?.to_string_lossy();
     let tmp = dir.join(format!(".{name}.new-{}", std::process::id()));
     let result = (|| {
-        let mut f = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)?;
+        let mut f = private_options().open(&tmp)?;
         f.write_all(text.as_bytes())?;
         f.sync_all()?;
         fs::rename(&tmp, path)
@@ -269,6 +267,39 @@ pub fn write_private(path: &Path, text: &str) -> Result<()> {
         let _ = fs::remove_file(&tmp);
     }
     result.with_context(|| format!("Can't write {}", path.display()))
+}
+
+/// Options that create a new file, writable, mode 600 on Unix.
+pub fn private_options() -> fs::OpenOptions {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+}
+
+/// Set PATH to mode 600 (Unix only; Windows has no mode bits).
+pub fn set_private(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
+/// Make LINK a symbolic link to TARGET. (On Windows that takes Developer
+/// Mode or administrator rights.)
+pub fn symlink_file(target: &Path, link: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(target, link);
+    #[cfg(windows)]
+    return std::os::windows::fs::symlink_file(target, link);
 }
 
 #[cfg(test)]
