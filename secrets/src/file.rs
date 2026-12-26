@@ -10,7 +10,8 @@ use anyhow::{Context, Result};
 
 use crate::exit;
 use crate::settings::{
-    Project, assigned_name, assigned_names, git, sh_quote, source_values, write_private,
+    Project, assigned_name, assigned_names, create_private_dir, sh_quote, source_values,
+    write_private,
 };
 use crate::store::{Store, ValueSource};
 
@@ -19,21 +20,10 @@ pub struct FileStore<'a> {
 }
 
 impl FileStore<'_> {
-    /// <git common dir>/secrets_ (in a worktree .git is a file, hence the
-    /// common dir), created if needed.
+    /// <git common dir>/secrets_, created if needed.
     fn secrets_dir(&self) -> Result<PathBuf> {
-        let common = git(&[
-            "-C",
-            &self.project.top.to_string_lossy(),
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-common-dir",
-        ])?;
-        let dir = PathBuf::from(common).join("secrets_");
-        if !dir.is_dir() {
-            fs::create_dir_all(&dir)?;
-            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
-        }
+        let dir = self.project.secrets_dir()?;
+        create_private_dir(&dir)?;
         Ok(fs::canonicalize(dir)?)
     }
 }
@@ -41,6 +31,10 @@ impl FileStore<'_> {
 impl Store for FileStore<'_> {
     fn label(&self) -> String {
         ".env".into()
+    }
+
+    fn watch_files(&self) -> Vec<PathBuf> {
+        vec![self.project.dotenv()]
     }
 
     /// Settings assigned in ./.env, with their values. No .env: none.

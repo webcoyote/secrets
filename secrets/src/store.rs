@@ -31,6 +31,10 @@ pub trait Store {
             ),
         ))
     }
+    /// Files that hold the values, for direnv to watch.
+    fn watch_files(&self) -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
     /// Whether `set` accepts names that example.env doesn't list.
     fn allows_new_names(&self) -> bool {
         false

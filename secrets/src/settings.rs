@@ -143,6 +143,47 @@ impl Project {
     pub fn dotenv(&self) -> PathBuf {
         self.top.join(".env")
     }
+
+    /// <git common dir>/secrets_: in a worktree .git is a file, hence the
+    /// common dir. Not created here.
+    pub fn secrets_dir(&self) -> Result<PathBuf> {
+        let common = git(&[
+            "-C",
+            &self.top.to_string_lossy(),
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+        ])?;
+        Ok(PathBuf::from(common).join("secrets_"))
+    }
+
+    /// A file `set` and `import` rewrite after changing a setting, so direnv
+    /// (watching it: `secrets env --direnv`) reloads. 1Password has no file
+    /// to watch. Holds no secrets.
+    pub fn stamp(&self) -> Result<PathBuf> {
+        Ok(self.secrets_dir()?.join("changed"))
+    }
+
+    pub fn touch_stamp(&self) -> Result<()> {
+        let stamp = self.stamp()?;
+        create_private_dir(stamp.parent().context("no parent directory")?)?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        fs::write(&stamp, format!("{now}\n"))
+            .with_context(|| format!("Can't write {}", stamp.display()))
+    }
+}
+
+/// Create DIR (mode 700) if it's missing.
+pub fn create_private_dir(dir: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    if !dir.is_dir() {
+        fs::create_dir_all(dir)?;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }
 
 /// Run git; return its output, trimmed.

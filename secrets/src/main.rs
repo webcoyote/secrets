@@ -139,8 +139,15 @@ enum Cmd {
         /// Print example.env with op:// references in place of values (no
         /// secrets), for `op run --env-file=<(secrets env --refs) -- COMMAND`
         /// (method document only)
-        #[arg(long)]
+        #[arg(long, conflicts_with = "direnv")]
         refs: bool,
+
+        /// For .envrc: eval "$(secrets env --direnv)". Also prints a
+        /// `watch_file` line, so direnv reloads when example.env or .env
+        /// changes, or `secrets set` or `secrets import` changes a setting.
+        /// It comes first, so it still takes effect if loading fails.
+        #[arg(long)]
+        direnv: bool,
     },
 
     /// Run COMMAND with the settings in its environment (and only its)
@@ -279,7 +286,10 @@ fn run(cli: Cli) -> Result<()> {
     let store = open_store(&cli, &project)?;
 
     match &cli.command {
-        Cmd::Import { force } => store.import(*force)?,
+        Cmd::Import { force } => {
+            store.import(*force)?;
+            project.touch_stamp()?;
+        }
 
         Cmd::List => {
             let stored = store.stored()?;
@@ -353,10 +363,11 @@ fn run(cli: Cli) -> Result<()> {
             }
             let comment = project.example.comment(&name);
             store.set(&name, &mut || ui::read_value(&name, &comment))?;
+            project.touch_stamp()?;
         }
 
-        Cmd::Env { refs: true } => print!("{}", store.refs()?),
-        Cmd::Env { refs: false } => {
+        Cmd::Env { refs: true, .. } => print!("{}", store.refs()?),
+        Cmd::Env { refs: false, direnv } => {
             if std::io::stdout().is_terminal() {
                 return Err(exit(
                     2,
@@ -364,7 +375,19 @@ fn run(cli: Cli) -> Result<()> {
                      `secrets run -- COMMAND`, or `secrets list` to see what's set.",
                 ));
             }
-            for (name, value) in resolve(&project, store.as_ref())? {
+            if *direnv {
+                let mut files = vec![project.example.path.clone(), project.stamp()?];
+                files.extend(store.watch_files());
+                let files: Vec<String> = files
+                    .iter()
+                    .map(|f| sh_quote(&f.to_string_lossy()))
+                    .collect();
+                println!("watch_file {}", files.join(" "));
+                std::io::Write::flush(&mut std::io::stdout())?;
+            }
+            // Every value is read before any is printed: all or nothing
+            let values = resolve(&project, store.as_ref())?;
+            for (name, value) in values {
                 println!("export {name}={}", sh_quote(&value));
             }
         }

@@ -48,20 +48,22 @@ In every method `example.env` lists every setting, and the real values are never
 | [Rust](https://rustup.rs) (`scripts/setup` installs it with rustup) | Building the `secrets` tool |
 | [fzf](https://github.com/junegunn/fzf) | Optional: a searchable picker in `*-get` and `*-set` (otherwise a numbered menu) |
 
-`.envrc` adds `scripts/` to your `PATH`, so the scripts below can be run by
-name from anywhere in the repo.
+`.envrc` adds `scripts/` and the `secrets` tool (`secrets/target/release`)
+to your `PATH`, so they can be run by name from anywhere in the repo.
 
 `.envrc` chooses which method loads settings into your shell, and names the
 1Password objects the scripts use:
 
 ```bash
-SECRETS_METHOD="file"                  # file (method 1), environment (2) or document (3)
+export SECRETS_METHOD="file"           # file (method 1), environment (2) or document (3)
 export ONEPASSWORD_ENVIRONMENT="foo"   # method 2
 export ONEPASSWORD_VAULT="Private"     # method 3
-export ONEPASSWORD_DOCUMENT="foo"          # method 3
+export ONEPASSWORD_DOCUMENT="foo"      # method 3
 ```
 
-After changing `SECRETS_METHOD`, run `direnv allow`. If loading fails (for
+`.envrc` loads the settings with `eval "$(secrets env --direnv)"`, so
+`scripts/setup` must have built `secrets` first. After changing
+`SECRETS_METHOD`, run `direnv allow`. If loading fails (for
 example, 1Password is locked and you cancel), direnv shows an error and no
 settings are loaded. The scripts for every method work whichever one
 `SECRETS_METHOD` selects.
@@ -140,7 +142,8 @@ pipe (`pbpaste | op-env-set API_TOKEN` on macOS), never from the command line.
 Options after the name, such as `--reveal` and `--format`, go to `op`.
 
 To load the settings into your shell, set `SECRETS_METHOD="environment"` in
-`.envrc`. Run `direnv reload` after changing a value.
+`.envrc`. direnv reloads after `secrets set` or `secrets import`; after
+`op-env-set`, or a change in the 1Password app, run `direnv reload`.
 
 Or give them to one command only (`op run` needs the Environment's ID, from
 `op environment list`):
@@ -196,7 +199,8 @@ existing values. `--force` overwrites existing settings with the values that
 accepts settings listed in `example.env`, so every setting stays explained.
 
 To load the settings into your shell, set `SECRETS_METHOD="document"` in
-`.envrc`; it runs `op-doc-env`. Run `direnv reload` after changing a value.
+`.envrc`. direnv reloads after `secrets set` or `secrets import`; after
+`op-doc-set`, or a change in the 1Password app, run `direnv reload`.
 Settings in `example.env` that aren't in 1Password yet get their
 `example.env` defaults.
 
@@ -211,10 +215,8 @@ op run --env-file=<(op-doc-env --refs) -- COMMAND
 `secrets` (Rust, in `secrets/`) does what the scripts do, with the same
 commands for every method. `--method` (`-m`) or `$SECRETS_METHOD` chooses
 the method: `file`, `environment` (or `env`) or `document` (or `doc`).
-`scripts/setup` builds it, and `scripts/build` rebuilds it. `scripts/run ARGS`
-rebuilds it if needed and runs it: the examples below call it `secrets`,
-so use `scripts/run` in its place unless `secrets/target/release` is on
-your `PATH`.
+`scripts/setup` builds it, and `scripts/build` rebuilds it. `.envrc` puts
+it on your `PATH`; `scripts/run ARGS` rebuilds it if needed and runs it.
 
 | Command | Does |
 |---|---|
@@ -222,7 +224,8 @@ your `PATH`.
 | `secrets list` | Every setting: `set`, `empty`, `missing` or `extra`, with the first line of its explanation. Never prints values |
 | `secrets get [NAME] [--reveal]` | A setting's explanation and whether it has a value; `--reveal` prints only the value |
 | `secrets set [NAME]` | Show the explanation, then read the value from a hidden prompt or a pipe |
-| `secrets env` | Print `export` lines, for `.envrc`; refuses to print to a terminal |
+| `secrets env` | Print `export` lines; refuses to print to a terminal |
+| `secrets env --direnv` | The same, after a `watch_file` line, for `.envrc` |
 | `secrets env --refs` | Method 3: `example.env` with `op://` references (no secrets) |
 | `secrets run -- COMMAND` | Run one command with the settings in its environment |
 | `secrets pick` | Pick a setting (fzf, with explanations, or a numbered menu) |
@@ -233,7 +236,13 @@ pbpaste | secrets set HOSTING_API_TOKEN
 SECRETS_METHOD=environment secrets run -- ./deploy
 ```
 
-With any method, `eval "$(secrets env)"` in `.envrc` loads the settings.
+With any method, `eval "$(secrets env --direnv)"` in `.envrc` loads the
+settings, which is what this repo's `.envrc` does. The `watch_file` line makes direnv
+reload when `example.env` or `.env` changes, or when `secrets set` or
+`secrets import` changes a setting (they rewrite `.git/secrets_/changed`,
+which holds no secrets: 1Password has no file to watch). It's printed before
+the settings are read, so it still applies if reading fails; the settings
+are printed all together or not at all.
 
 How it differs from the scripts:
 
@@ -287,7 +296,7 @@ choices:
 | | `.envrc` (direnv) | `op run -- COMMAND` |
 |---|---|---|
 | **Who can see the secrets** | Every program started from that shell | Only that command and its children |
-| **Picks up changed values** | After `direnv reload` or re-entering the directory | Every run |
+| **Picks up changed values** | Automatically for `.env` and `secrets set`; otherwise after `direnv reload` | Every run |
 | **Secrets in the command's output** | Shown | Hidden |
 | **Best for** | Many commands, mostly your own scripts | One or two programs, such as a dev server |
 
@@ -310,7 +319,7 @@ Method 1 loads with `.envrc` only. Methods 2 and 3 support both.
 | `example.env` | Every setting, with a comment explaining it. Committed |
 | `.env` | Link to `.git/secrets_/.env` (method 1). Never committed |
 | `.gitignore` | Ignores `.env*` except `.envrc`, so settings files aren't committed by `git add` |
-| `.envrc` | Adds `scripts/` to `PATH`, names the 1Password objects, loads settings with the method `SECRETS_METHOD` selects |
+| `.envrc` | Adds `scripts/` and `secrets` to `PATH`, chooses the method and names the 1Password objects, loads settings with `secrets env --direnv` |
 | `scripts/setup` | Method 1: create and update `.git/secrets_/.env` |
 | `scripts/op-env-*` | Method 2: manage settings in a 1Password Environment |
 | `scripts/op-doc-*` | Method 3: manage settings as fields of a 1Password document |
