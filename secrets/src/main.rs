@@ -29,7 +29,7 @@ use crate::store::Store;
 #[derive(Parser)]
 #[command(
     version,
-    about = "Manage this project's settings and secrets, listed and explained in example.env",
+    about = "Manage this project's settings and secrets, as defined in example.env",
     disable_help_subcommand = true
 )]
 struct Cli {
