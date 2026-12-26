@@ -2,4 +2,4 @@
 .env*
 !.envrc
 # Rust build output
-/secrets/target/
+/target/

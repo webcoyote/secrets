@@ -8,8 +8,8 @@ use crate::exit;
 use crate::settings::{Project, line_name};
 use crate::store::{Store, ValueSource, import_values, op, report_import};
 
-/// Marks documents this tool (or scripts/op-doc-import) made; others are
-/// never changed.
+/// Marks documents this tool made; others are never changed. The
+/// op-doc-* scripts in env-secrets-compared use the same tag.
 const TAG: &str = "op-doc";
 
 pub struct DocumentStore<'a> {
@@ -113,7 +113,7 @@ impl Store for DocumentStore<'_> {
         let Ok(mut item) = self.item(true) else {
             let mut fields = vec![json!({
                 "id": "notesPlain", "type": "STRING", "purpose": "NOTES", "label": "notesPlain",
-                "value": "Project settings, one field per setting. example.env in the repo explains each one; the secrets tool (or scripts/op-doc-*) manages them."
+                "value": "Project settings, one field per setting. example.env in the repo explains each one; the secrets tool manages them."
             })];
             fields.extend(values.iter().map(|(n, v)| field(n, v)));
             let new = json!({ "title": self.document, "category": "SECURE_NOTE", "tags": [TAG], "fields": fields });

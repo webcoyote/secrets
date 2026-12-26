@@ -83,7 +83,7 @@ pub fn op_json(args: &[&str], quiet: bool) -> Result<serde_json::Value> {
     Ok(serde_json::from_slice(&op(args, None, quiet)?)?)
 }
 
-/// Report what `import` did, as the scripts do.
+/// Report what `import` did.
 pub fn report_import(added: &[String], overwrote: &[String], kept: &[String], force: bool) {
     println!(
         "Added: {}",

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
+# Rebuild the secrets tool if needed, then run it with ARGS.
 set -Eeuo pipefail
 trap 'echo >&2 "${BASH_SOURCE[0]}: line $LINENO: $BASH_COMMAND: exitcode $?"' ERR
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 VERBOSE="${VERBOSE:-0}" "$SCRIPT_DIR/build"
-exec "$SCRIPT_DIR/../secrets/target/release/secrets" "$@"
+exec "$SCRIPT_DIR/../target/release/secrets" "$@"

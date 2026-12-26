@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Build the secrets tool (target/release/secrets) if its source changed.
 set -Eeuo pipefail
 trap 'echo >&2 "${BASH_SOURCE[0]}: line $LINENO: $BASH_COMMAND: exitcode $?"' ERR
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -7,11 +8,11 @@ cd "$SCRIPT_DIR/.."
 [[ "${VERBOSE:-0}" =~ ^[0-9]+$ ]] && VERBOSE="${VERBOSE:-0}" || VERBOSE=1
 
 if ! command -v cargo >/dev/null; then
-    echo >&2 "build: cargo not found; install Rust (https://rustup.rs)"
+    echo >&2 "build: cargo not found; run scripts/setup, or install Rust (https://rustup.rs)"
     exit 1
 fi
 
 QUIET=(--quiet)
 [[ "$VERBOSE" -ne 0 ]] && QUIET=()
 
-cargo build --locked --release --manifest-path secrets/Cargo.toml "${QUIET[@]+"${QUIET[@]}"}"
+cargo build --locked --release "${QUIET[@]+"${QUIET[@]}"}"

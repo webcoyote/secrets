@@ -1,2 +1,0 @@
-# Follow sourced files (scripts/op-lib.sh), like shellcheck -x
-external-sources=true
