@@ -163,6 +163,12 @@ Unstored settings get example.env's default. Won't print to a terminal.
 
     /// Print a setting's explanation
     Describe { name: String },
+
+    /// Print a .envrc block that loads the settings: secrets envrc >> .envrc
+    #[command(after_help = "\
+Uses -m and the 1Password names given, or set in the environment. The
+document or Environment name defaults to the repo's directory name.")]
+    Envrc,
 }
 
 /// An error that ends the program with CODE, printing MESSAGE (if any).
@@ -231,6 +237,61 @@ fn open_store<'a>(cli: &Cli, project: &'a Project) -> Result<Box<dyn Store + 'a>
     })
 }
 
+/// The .envrc block `secrets envrc` prints.
+fn envrc(cli: &Cli, project: &Project) -> Result<String> {
+    let given = |v: &Option<String>| v.clone().filter(|v| !v.is_empty());
+    let repo = project
+        .top
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "settings".into());
+    let set = |name: &str, value: &str| format!("export {name}={}\n", file::quote_value(value));
+    let mut out = String::from(
+        "# Load this project's settings and secrets with the secrets tool (secrets -h).\n\
+         # example.env lists and explains them. Made by `secrets envrc`.\n",
+    );
+    match cli.method {
+        Method::File => {
+            out.push_str(
+                "# Stored in .env, a link to .git/secrets_/.env (secrets import makes it)\n",
+            );
+            out.push_str(&set("SECRETS_METHOD", "file"));
+        }
+        Method::Environment => {
+            out.push_str(
+                "# Stored in this 1Password Environment, one secret per setting (name or ID)\n",
+            );
+            out.push_str(&set("SECRETS_METHOD", "environment"));
+            let env = given(&cli.environment).unwrap_or(repo);
+            out.push_str(&set("ONEPASSWORD_ENVIRONMENT", &env));
+        }
+        Method::Document => {
+            out.push_str("# Stored in this 1Password document, one field per setting\n");
+            out.push_str(&set("SECRETS_METHOD", "document"));
+            let vault = given(&cli.vault).ok_or_else(|| {
+                exit(
+                    2,
+                    "Which 1Password vault holds the document? Pass --vault (or set ONEPASSWORD_VAULT)",
+                )
+            })?;
+            out.push_str(&set("ONEPASSWORD_VAULT", &vault));
+            let doc = given(&cli.document).unwrap_or(repo);
+            out.push_str(&set("ONEPASSWORD_DOCUMENT", &doc));
+        }
+    }
+    if !matches!(cli.method, Method::File) {
+        out.push_str("# After changes in the 1Password app, run `direnv reload`\n");
+    }
+    out.push_str(
+        "if has secrets; then\n\
+         \x20   eval \"$(secrets env --direnv)\"\n\
+         else\n\
+         \x20   log_error \"secrets not found: install it to load this project's settings\"\n\
+         fi\n",
+    );
+    Ok(out)
+}
+
 fn check_name(name: &str) -> Result<()> {
     if is_name(name) {
         Ok(())
@@ -274,6 +335,10 @@ fn run(cli: Cli) -> Result<()> {
     let project = Project::find()?;
     if let Cmd::Describe { name } = &cli.command {
         print!("{}", project.example.comment(name));
+        return Ok(());
+    }
+    if let Cmd::Envrc = &cli.command {
+        print!("{}", envrc(&cli, &project)?);
         return Ok(());
     }
     let store = open_store(&cli, &project)?;
@@ -402,7 +467,7 @@ fn run(cli: Cli) -> Result<()> {
             println!("{}", ui::pick(&project.example, &names, *new)?);
         }
 
-        Cmd::Describe { .. } => unreachable!("handled above"),
+        Cmd::Describe { .. } | Cmd::Envrc => unreachable!("handled above"),
     }
     Ok(())
 }

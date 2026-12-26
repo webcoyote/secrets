@@ -229,6 +229,7 @@ it on your `PATH`; `scripts/run ARGS` rebuilds it if needed and runs it.
 | `secrets env --refs` | Method 3: `example.env` with `op://` references (no secrets) |
 | `secrets run -- COMMAND` | Run one command with the settings in its environment |
 | `secrets pick` | Pick a setting (fzf, with explanations, or a numbered menu) |
+| `secrets envrc` | Print a `.envrc` block for the method and 1Password names given: `secrets -m doc -v Private envrc >> .envrc` |
 
 ```bash
 secrets -m document list
@@ -237,7 +238,9 @@ SECRETS_METHOD=environment secrets run -- ./deploy
 ```
 
 With any method, `eval "$(secrets env --direnv)"` in `.envrc` loads the
-settings, which is what this repo's `.envrc` does. The `watch_file` line makes direnv
+settings, which is what this repo's `.envrc` does. `secrets envrc` prints that line
+for another project, with the settings that choose the method and name the
+1Password objects. The `watch_file` line makes direnv
 reload when `example.env` or `.env` changes, or when `secrets set` or
 `secrets import` changes a setting (they rewrite `.git/secrets_/changed`,
 which holds no secrets: 1Password has no file to watch). It's printed before

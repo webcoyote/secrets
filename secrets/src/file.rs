@@ -186,7 +186,7 @@ impl Store for FileStore<'_> {
 }
 
 /// Write VALUE bare when the shell reads it back unchanged, else quoted.
-fn quote_value(value: &str) -> String {
+pub fn quote_value(value: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "_-./:@+,%=".contains(c);
     if value.chars().all(plain) {
         value.to_string()
