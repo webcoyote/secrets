@@ -35,13 +35,18 @@ use crate::store::Store;
     after_help = "example.env lists every setting and explains each one, whichever method stores the values."
 )]
 struct Cli {
-    /// Where the settings are stored
     #[arg(
         short,
         long,
         env = "SECRETS_METHOD",
         default_value = "file",
-        global = true
+        global = true,
+        hide_possible_values = true,
+        help = "file, environment (env) or document (doc)",
+        long_help = "\
+- file:        .env, a link to .git/secrets_/.env
+- environment: 1Password Environment $ONEPASSWORD_ENVIRONMENT (or env)
+- document:    1Password document $ONEPASSWORD_DOCUMENT in $ONEPASSWORD_VAULT (or doc)"
     )]
     method: Method,
 
