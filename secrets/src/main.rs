@@ -52,7 +52,7 @@ struct Cli {
         global = true,
         hide_env_values = true
     )]
-    op_environment: Option<String>,
+    environment: Option<String>,
 
     /// 1Password vault holding the document (method document)
     #[arg(long, env = "ONEPASSWORD_VAULT", global = true, hide_env_values = true)]
@@ -225,9 +225,9 @@ fn open_store<'a>(cli: &Cli, project: &'a Project) -> Result<Box<dyn Store + 'a>
         Method::Environment => Box::new(environment::EnvironmentStore {
             project,
             environment: required(
-                cli.op_environment.clone(),
+                cli.environment.clone(),
                 "ONEPASSWORD_ENVIRONMENT",
-                "--op-environment",
+                "--environment",
             )?,
         }),
         Method::Document => Box::new(document::DocumentStore {
