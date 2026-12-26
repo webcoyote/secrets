@@ -30,6 +30,7 @@ In every method `example.env` lists every setting, and the real values are never
   - [1. .env file inside .git](#1-env-file-inside-git)
   - [2. 1Password Environment](#2-1password-environment)
   - [3. 1Password document](#3-1password-document)
+- [One tool for all three: secrets](#one-tool-for-all-three-secrets)
 - [Pros, cons and tradeoffs](#pros-cons-and-tradeoffs)
   - [Comparison](#comparison)
   - [Loading settings: .envrc or op run](#loading-settings-envrc-or-op-run)
@@ -44,6 +45,7 @@ In every method `example.env` lists every setting, and the real values are never
 | [direnv](https://direnv.net) | Loading settings into your shell (`.envrc`); optional |
 | [1Password CLI](https://developer.1password.com/docs/cli/) (`op`) 2.44+, with the desktop app integration | Methods 2 and 3 |
 | [jq](https://jqlang.org) | Methods 2 and 3 |
+| [Rust](https://rustup.rs) (`scripts/setup` installs it with rustup) | Building the `secrets` tool |
 | [fzf](https://github.com/junegunn/fzf) | Optional: a searchable picker in `*-get` and `*-set` (otherwise a numbered menu) |
 
 `.envrc` adds `scripts/` to your `PATH`, so the scripts below can be run by
@@ -53,10 +55,10 @@ name from anywhere in the repo.
 1Password objects the scripts use:
 
 ```bash
-SECRETS_METHOD="file"                                  # file (method 1), environment (2) or document (3)
-export ONEPASSWORD_ENVIRONMENT="env-secrets-compared"   # method 2
-export ONEPASSWORD_VAULT="Private"                      # method 3
-export ONEPASSWORD_DOCUMENT="env-secrets-compared"      # method 3
+SECRETS_METHOD="file"                  # file (method 1), environment (2) or document (3)
+export ONEPASSWORD_ENVIRONMENT="foo"   # method 2
+export ONEPASSWORD_VAULT="Private"     # method 3
+export ONEPASSWORD_DOCUMENT="foo"          # method 3
 ```
 
 After changing `SECRETS_METHOD`, run `direnv allow`. If loading fails (for
@@ -204,6 +206,48 @@ Or give them to one command only:
 op run --env-file=<(op-doc-env --refs) -- COMMAND
 ```
 
+## One tool for all three: secrets
+
+`secrets` (Rust, in `secrets/`) does what the scripts do, with the same
+commands for every method. `--method` (`-m`) or `$SECRETS_METHOD` chooses
+the method: `file`, `environment` (or `env`) or `document` (or `doc`).
+`scripts/setup` builds it, and `scripts/build` rebuilds it. `scripts/run ARGS`
+rebuilds it if needed and runs it: the examples below call it `secrets`,
+so use `scripts/run` in its place unless `secrets/target/release` is on
+your `PATH`.
+
+| Command | Does |
+|---|---|
+| `secrets import [--force]` | Method 1: what `scripts/setup` does to `.env`. Methods 2 and 3: what `op-env-import` / `op-doc-import` do |
+| `secrets list` | Every setting: `set`, `empty`, `missing` or `extra`, with the first line of its explanation. Never prints values |
+| `secrets get [NAME] [--reveal]` | A setting's explanation and whether it has a value; `--reveal` prints only the value |
+| `secrets set [NAME]` | Show the explanation, then read the value from a hidden prompt or a pipe |
+| `secrets env` | Print `export` lines, for `.envrc`; refuses to print to a terminal |
+| `secrets env --refs` | Method 3: `example.env` with `op://` references (no secrets) |
+| `secrets run -- COMMAND` | Run one command with the settings in its environment |
+| `secrets pick` | Pick a setting (fzf, with explanations, or a numbered menu) |
+
+```bash
+secrets -m document list
+pbpaste | secrets set HOSTING_API_TOKEN
+SECRETS_METHOD=environment secrets run -- ./deploy
+```
+
+With any method, `eval "$(secrets env)"` in `.envrc` loads the settings.
+
+How it differs from the scripts:
+
+- `secrets env` and `secrets run` give every setting in `example.env` a
+  value: the stored one, or else `example.env`'s default. They also include
+  stored settings that `example.env` doesn't list.
+- With method 1, `secrets set` edits `.git/secrets_/.env` itself, not the
+  `./.env` link. It refuses to replace a quoted value that spans several
+  lines.
+- `secrets import` doesn't generate `HEALTH_TOKEN`: that's specific to this
+  project and stays in `scripts/setup`.
+- It doesn't need `jq`. Like the scripts, it reads `.env` and `example.env`
+  by having bash source them.
+
 ## Pros, cons and tradeoffs
 
 ### Comparison
@@ -271,6 +315,7 @@ Method 1 loads with `.envrc` only. Methods 2 and 3 support both.
 | `scripts/op-env-*` | Method 2: manage settings in a 1Password Environment |
 | `scripts/op-doc-*` | Method 3: manage settings as fields of a 1Password document |
 | `scripts/op-doc-lib.sh` | Code shared by the `op-doc-*` scripts |
+| `secrets/` | The `secrets` tool (Rust): all three methods in one command |
 
 ## License
 

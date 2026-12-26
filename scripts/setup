@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Prepare this machine: create or update the settings file (.env) from
-# example.env, and list settings that still need values. Safe to run again.
+# Prepare this machine: install Rust and build the `secrets` tool, create or
+# update the settings file (.env) from example.env, and list settings that
+# still need values. Safe to run again.
 set -Eeuo pipefail
 trap 'echo >&2 "❌ [${BASH_SOURCE[0]}:$LINENO]: $BASH_COMMAND: exit $?"' ERR
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -54,8 +55,30 @@ report_empty_settings() {
     fi
 }
 
+# Rust: use the official rustup installer (user-local in ~/.cargo) rather than
+# Homebrew's keg-only rustup. .envrc puts ~/.cargo/bin on PATH, so dotfiles
+# are left alone.
+install_rust() {
+    local cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+    export PATH="$cargo_bin:$PATH"
+    if ! command -v rustup &>/dev/null; then
+        echo >&2 "Installing Rust via rustup ..."
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --no-modify-path --profile minimal --default-toolchain none
+    fi
+    # Nothing pins a toolchain: stable, with rustfmt and clippy. Installing
+    # again is a no-op.
+    rustup toolchain install stable --profile minimal --component rustfmt,clippy
+    # Keep the user's default toolchain; set one only when there is none,
+    # which is when the cargo proxy cannot run.
+    cargo --version &>/dev/null || rustup default stable
+}
+
 main() {
     cd "$SCRIPT_DIR/.."             # the directory that holds .env
+    install_rust
+    # The secrets tool; scripts/run runs it
+    cargo build --release --quiet --manifest-path secrets/Cargo.toml
     setup_env_file example.env
 
     # Generate the health endpoint token if it's empty. (Edit the real file, not

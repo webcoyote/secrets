@@ -1,0 +1,274 @@
+//! example.env and .env: setting names, explanations and values.
+//!
+//! Values are read the way .envrc reads them: bash sources the files, so
+//! quoting and `$VAR` expansion behave exactly as they do in your shell.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use anyhow::{Context, Result, bail};
+
+use crate::exit;
+
+/// A setting name: a letter or underscore, then letters, digits, underscores.
+pub fn is_name(s: &str) -> bool {
+    let mut chars = s.chars();
+    matches!(chars.next(), Some(c) if c == '_' || c.is_ascii_alphabetic())
+        && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
+}
+
+/// NAME of a `NAME=...` line, as example.env writes them.
+pub fn line_name(line: &str) -> Option<&str> {
+    let (name, _) = line.split_once('=')?;
+    is_name(name).then_some(name)
+}
+
+/// NAME of a `NAME=...` or `export NAME=...` line, as .env may write them.
+pub fn assigned_name(line: &str) -> Option<&str> {
+    let rest = line
+        .strip_prefix("export")
+        .filter(|r| r.starts_with([' ', '\t']))
+        .map(str::trim_start)
+        .unwrap_or(line);
+    line_name(rest)
+}
+
+/// Names assigned in TEXT, in file order, without repeats.
+pub fn assigned_names(text: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    text.lines()
+        .filter_map(assigned_name)
+        .filter(|n| seen.insert(*n))
+        .map(String::from)
+        .collect()
+}
+
+/// Shell-quote VALUE in single quotes, like jq's @sh.
+pub fn sh_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', r"'\''"))
+}
+
+/// The committed list of settings, each explained by the comment above it.
+pub struct Example {
+    pub path: PathBuf,
+    text: String,
+}
+
+impl Example {
+    pub fn load(path: PathBuf) -> Result<Self> {
+        let text = fs::read_to_string(&path)
+            .map_err(|e| exit(1, format!("Can't read {}: {e}", path.display())))?;
+        Ok(Self { path, text })
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Setting names, in file order. Commented-out settings are skipped.
+    pub fn names(&self) -> Vec<String> {
+        let mut seen = HashSet::new();
+        self.text
+            .lines()
+            .filter_map(line_name)
+            .filter(|n| seen.insert(*n))
+            .map(String::from)
+            .collect()
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.text.lines().filter_map(line_name).any(|n| n == name)
+    }
+
+    /// The comment that explains NAME, without the `# `. A comment covers
+    /// the settings below it, up to the next blank line or comment.
+    pub fn comment(&self, name: &str) -> String {
+        #[derive(PartialEq)]
+        enum Prev {
+            Other,
+            Comment,
+            Setting,
+        }
+        let mut buf = String::new();
+        let mut prev = Prev::Other;
+        for line in self.text.lines() {
+            if let Some(rest) = line.strip_prefix('#') {
+                if prev == Prev::Setting {
+                    buf.clear();
+                }
+                buf.push_str(rest.strip_prefix(' ').unwrap_or(rest));
+                buf.push('\n');
+                prev = Prev::Comment;
+            } else if line.trim().is_empty() {
+                buf.clear();
+                prev = Prev::Other;
+            } else if let Some(n) = line_name(line) {
+                if n == name {
+                    return buf;
+                }
+                prev = Prev::Setting;
+            } else {
+                buf.clear();
+                prev = Prev::Other;
+            }
+        }
+        String::new()
+    }
+
+    /// First line of NAME's explanation.
+    pub fn summary(&self, name: &str) -> String {
+        self.comment(name).lines().next().unwrap_or("").to_string()
+    }
+}
+
+/// The repo this runs in: its top directory and example.env.
+pub struct Project {
+    pub top: PathBuf,
+    pub example: Example,
+}
+
+impl Project {
+    pub fn find() -> Result<Self> {
+        let top = git(&["rev-parse", "--show-toplevel"])
+            .map_err(|_| exit(1, "Run inside the git repo"))?;
+        let top = PathBuf::from(top);
+        let example = Example::load(top.join("example.env"))?;
+        Ok(Self { top, example })
+    }
+
+    /// ./.env: the file (method 1) or the values `import` copies to 1Password.
+    pub fn dotenv(&self) -> PathBuf {
+        self.top.join(".env")
+    }
+}
+
+/// Run git; return its output, trimmed.
+pub fn git(args: &[&str]) -> Result<String> {
+    let out = Command::new("git")
+        .args(args)
+        .stderr(Stdio::null())
+        .output()
+        .context("git required")?;
+    if !out.status.success() {
+        bail!("git {} failed", args.join(" "));
+    }
+    Ok(String::from_utf8(out.stdout)?
+        .trim_end_matches('\n')
+        .to_string())
+}
+
+/// Source FILES in bash, in order (later files win), with `set -a +u` like
+/// .envrc, and return the values of NAMES. Names unset by the files get "".
+/// Values come back through a pipe, never through arguments or temp files.
+pub fn source_values(files: &[&Path], names: &[String]) -> Result<HashMap<String, String>> {
+    if names.is_empty() {
+        return Ok(HashMap::new());
+    }
+    const SCRIPT: &str = r#"
+        __names=($1); shift
+        for __n in "${__names[@]}"; do unset "$__n"; done
+        set -a +u
+        for __f; do source "$__f" >&2; done
+        set +a
+        for __n in "${__names[@]}"; do printf '%s=%s\0' "$__n" "${!__n-}"; done
+    "#;
+    let mut cmd = Command::new("bash");
+    cmd.args([
+        "--noprofile",
+        "--norc",
+        "-c",
+        SCRIPT,
+        "bash",
+        &names.join(" "),
+    ]);
+    for f in files {
+        // source searches PATH for a bare name: always pass a path with a slash
+        let f = std::path::absolute(f)?;
+        cmd.arg(f);
+    }
+    let out = cmd
+        .stdin(Stdio::null())
+        .stderr(Stdio::inherit())
+        .output()
+        .context("bash required")?;
+    if !out.status.success() {
+        bail!("bash couldn't read the settings files");
+    }
+    let mut values = HashMap::new();
+    for entry in out.stdout.split(|&b| b == 0).filter(|e| !e.is_empty()) {
+        let entry = String::from_utf8(entry.to_vec()).context("setting isn't UTF-8")?;
+        if let Some((name, value)) = entry.split_once('=') {
+            values.insert(name.to_string(), value.to_string());
+        }
+    }
+    Ok(values)
+}
+
+/// Write TEXT to PATH with mode 600, replacing it atomically: a new file in
+/// the same directory, renamed over the old one.
+pub fn write_private(path: &Path, text: &str) -> Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let dir = path.parent().context("no parent directory")?;
+    let name = path.file_name().context("no file name")?.to_string_lossy();
+    let tmp = dir.join(format!(".{name}.new-{}", std::process::id()));
+    let result = (|| {
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result.with_context(|| format!("Can't write {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EXAMPLE: &str = "# Header\n\n# Token A\nA=\n\n# Pair\n# second line\nB=\nC=x\n# About D\nD=ask\n#E=\nnot a setting\nF=\n";
+
+    fn example() -> Example {
+        Example {
+            path: PathBuf::from("example.env"),
+            text: EXAMPLE.into(),
+        }
+    }
+
+    #[test]
+    fn names_skip_comments() {
+        assert_eq!(example().names(), ["A", "B", "C", "D", "F"]);
+    }
+
+    #[test]
+    fn comments_cover_following_settings() {
+        let ex = example();
+        assert_eq!(ex.comment("A"), "Token A\n");
+        assert_eq!(ex.comment("B"), "Pair\nsecond line\n");
+        assert_eq!(ex.comment("C"), "Pair\nsecond line\n");
+        assert_eq!(ex.comment("D"), "About D\n");
+        assert_eq!(ex.comment("F"), "");
+        assert_eq!(ex.summary("B"), "Pair");
+    }
+
+    #[test]
+    fn export_lines() {
+        assert_eq!(assigned_name("export  X=1"), Some("X"));
+        assert_eq!(assigned_name("exportX=1"), Some("exportX"));
+        assert_eq!(assigned_name(" X=1"), None);
+        assert_eq!(assigned_name("1X=1"), None);
+    }
+
+    #[test]
+    fn quoting() {
+        assert_eq!(sh_quote("it's"), r"'it'\''s'");
+    }
+}
