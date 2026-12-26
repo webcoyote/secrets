@@ -47,6 +47,7 @@ struct Cli {
 
     /// 1Password Environment, by name or ID (method environment)
     #[arg(
+        short,
         long,
         env = "ONEPASSWORD_ENVIRONMENT",
         global = true,
@@ -55,11 +56,18 @@ struct Cli {
     environment: Option<String>,
 
     /// 1Password vault holding the document (method document)
-    #[arg(long, env = "ONEPASSWORD_VAULT", global = true, hide_env_values = true)]
+    #[arg(
+        short,
+        long,
+        env = "ONEPASSWORD_VAULT",
+        global = true,
+        hide_env_values = true
+    )]
     vault: Option<String>,
 
     /// 1Password document holding the settings (method document)
     #[arg(
+        short,
         long,
         env = "ONEPASSWORD_DOCUMENT",
         global = true,
@@ -98,7 +106,7 @@ enum Cmd {
     Import {
         /// Overwrite settings already in 1Password with the values .env
         /// assigns (1Password methods only)
-        #[arg(long)]
+        #[arg(short, long)]
         force: bool,
     },
 
@@ -114,7 +122,7 @@ enum Cmd {
         /// Setting name; without it, pick one
         name: Option<String>,
         /// Print only the value, for scripts: token="$(secrets get NAME --reveal)"
-        #[arg(long)]
+        #[arg(short, long)]
         reveal: bool,
     },
 
@@ -139,14 +147,14 @@ enum Cmd {
         /// Print example.env with op:// references in place of values (no
         /// secrets), for `op run --env-file=<(secrets env --refs) -- COMMAND`
         /// (method document only)
-        #[arg(long, conflicts_with = "direnv")]
+        #[arg(short, long, conflicts_with = "direnv")]
         refs: bool,
 
         /// For .envrc: eval "$(secrets env --direnv)". Also prints a
         /// `watch_file` line, so direnv reloads when example.env or .env
         /// changes, or `secrets set` or `secrets import` changes a setting.
         /// It comes first, so it still takes effect if loading fails.
-        #[arg(long)]
+        #[arg(short = 'D', long)]
         direnv: bool,
     },
 
@@ -164,7 +172,7 @@ enum Cmd {
     /// Pick a setting and print its name
     Pick {
         /// Also allow typing a name that isn't listed
-        #[arg(long)]
+        #[arg(short, long)]
         new: bool,
     },
 
@@ -367,7 +375,10 @@ fn run(cli: Cli) -> Result<()> {
         }
 
         Cmd::Env { refs: true, .. } => print!("{}", store.refs()?),
-        Cmd::Env { refs: false, direnv } => {
+        Cmd::Env {
+            refs: false,
+            direnv,
+        } => {
             if std::io::stdout().is_terminal() {
                 return Err(exit(
                     2,
