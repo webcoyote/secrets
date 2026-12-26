@@ -274,4 +274,4 @@ Method 1 loads with `.envrc` only. Methods 2 and 3 support both.
 
 ## License
 
-[MIT](LICENSE) © 2026 Patrick Wyatt
+[Apache License 2.0](LICENSE) © 2026 Patrick Wyatt
