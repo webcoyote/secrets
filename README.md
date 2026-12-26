@@ -1,4 +1,19 @@
-# secrets
+<a href="https://www.codeofhonor.com/projects/secrets/"><img src="https://www.codeofhonor.com/images/projects/secrets.webp" alt="secrets" height="120" align="left"></a>
+
+<h3 align="center">secrets: keep a project's settings and secrets out of git</h3>
+<p align="center">One command whichever way you store them: a .env file inside .git, a 1Password Environment, or a 1Password document.</p>
+
+<p align="center">
+  <a href="https://www.codeofhonor.com/projects/secrets/">Website</a>
+  ·
+  <a href="#contents">Documentation</a>
+  ·
+  <a href="SECURITY.md">Security</a>
+  ·
+  <a href="https://github.com/webcoyote/secrets/releases">Download</a>
+</p>
+
+<br clear="left">
 
 > [!NOTE]
 > This tool was created based on exploratory work done in
