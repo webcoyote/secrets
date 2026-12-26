@@ -28,6 +28,7 @@ those explanations wherever you choose or change a setting.
 - [Loading settings with direnv](#loading-settings-with-direnv)
 - [Methods](#methods)
 - [Security](#security)
+- [Agent skill](#agent-skill)
 - [Developing](#developing)
 - [License](#license)
 
@@ -192,6 +193,24 @@ setting's name, in vault `-v`/`$ONEPASSWORD_VAULT`. `import` tags the note
   one command.
 - Moving secrets from a plain `.env` into 1Password doesn't remove old
   copies from backups. Rotate secrets that matter.
+
+## Agent skill
+
+[`skills/secrets/SKILL.md`](skills/secrets/SKILL.md) teaches coding agents
+(Claude Code, and others that read Agent Skills) to use `secrets`: adding a
+setting to `example.env` with an explanation, importing it, setting up a
+project, and running commands with the settings, all without ever seeing or
+printing a secret value. To set a value, the agent asks you to type it.
+
+Install it for every project:
+
+```bash
+mkdir -p ~/.claude/skills/secrets
+curl -fsSL https://raw.githubusercontent.com/webcoyote/secrets/main/skills/secrets/SKILL.md \
+    -o ~/.claude/skills/secrets/SKILL.md
+```
+
+or for one project, in `.claude/skills/secrets/SKILL.md` there.
 
 ## Developing
 
