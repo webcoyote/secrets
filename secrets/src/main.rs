@@ -29,54 +29,46 @@ use crate::store::Store;
 #[derive(Parser)]
 #[command(
     version,
-    about = "Manage this project's settings and secrets: a .env file inside .git, a 1Password Environment, or a 1Password document"
-)]
-#[command(
-    after_help = "example.env lists every setting and explains each one, whichever method stores the values."
+    about = "Manage this project's settings and secrets, listed and explained in example.env",
+    disable_help_subcommand = true
 )]
 struct Cli {
+    /// file, environment or document [$SECRETS_METHOD; default: file]
     #[arg(
         short,
         long,
         env = "SECRETS_METHOD",
         default_value = "file",
         global = true,
-        hide_possible_values = true,
-        help = "file, environment (env) or document (doc)",
-        long_help = "\
-- file:        .env, a link to .git/secrets_/.env
-- environment: 1Password Environment $ONEPASSWORD_ENVIRONMENT (or env)
-- document:    1Password document $ONEPASSWORD_DOCUMENT in $ONEPASSWORD_VAULT (or doc)"
+        hide_env = true,
+        hide_default_value = true,
+        hide_possible_values = true
     )]
     method: Method,
 
-    /// 1Password Environment, by name or ID (method environment)
+    /// 1Password Environment, name or ID [$ONEPASSWORD_ENVIRONMENT]
     #[arg(
         short,
         long,
+        value_name = "ENV",
         env = "ONEPASSWORD_ENVIRONMENT",
         global = true,
-        hide_env_values = true
+        hide_env = true
     )]
     environment: Option<String>,
 
-    /// 1Password vault holding the document (method document)
-    #[arg(
-        short,
-        long,
-        env = "ONEPASSWORD_VAULT",
-        global = true,
-        hide_env_values = true
-    )]
+    /// 1Password vault holding the document [$ONEPASSWORD_VAULT]
+    #[arg(short, long, env = "ONEPASSWORD_VAULT", global = true, hide_env = true)]
     vault: Option<String>,
 
-    /// 1Password document holding the settings (method document)
+    /// 1Password document [$ONEPASSWORD_DOCUMENT]
     #[arg(
         short,
         long,
+        value_name = "DOC",
         env = "ONEPASSWORD_DOCUMENT",
         global = true,
-        hide_env_values = true
+        hide_env = true
     )]
     document: Option<String>,
 
@@ -98,72 +90,60 @@ enum Method {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Create the store from example.env, or add settings new to example.env
-    ///
-    /// file: create .git/secrets_/.env from example.env (mode 600), link
-    /// ./.env to it, append settings new to example.env, and list the ones
-    /// still empty. A plain ./.env is moved into place, never overwritten.
-    ///
-    /// environment, document: copy each setting into 1Password, taking values
-    /// from .env if there is one, otherwise from example.env's defaults.
-    /// Settings already in 1Password are kept.
-    #[command(visible_alias = "setup")]
+    /// Create the store from example.env, or add its new settings
+    #[command(
+        visible_alias = "setup",
+        after_help = "\
+file: create .git/secrets_/.env from example.env (mode 600) and link .env to it;
+  a plain .env is moved there, never overwritten. Lists settings still empty.
+environment, document: copy each setting to 1Password, from .env if there is
+  one, else example.env's defaults. Settings already there are kept."
+    )]
     Import {
-        /// Overwrite settings already in 1Password with the values .env
-        /// assigns (1Password methods only)
+        /// Overwrite stored settings with the values .env assigns (1Password)
         #[arg(short, long)]
         force: bool,
     },
 
-    /// List every setting: set, empty, missing or extra, with the first line
-    /// of its explanation. Never prints values
-    ///
-    /// missing: in example.env but not stored (run import, or set it).
-    /// extra: stored but not in example.env.
+    /// List settings: set, empty, missing or extra (never values)
+    #[command(after_help = "\
+missing: in example.env but not stored (import or set it)
+extra:   stored but not in example.env")]
     List,
 
     /// Show a setting's explanation and whether it has a value
     Get {
         /// Setting name; without it, pick one
         name: Option<String>,
-        /// Print only the value, for scripts: token="$(secrets get NAME --reveal)"
+        /// Print only the value, for scripts
         #[arg(short, long)]
         reveal: bool,
     },
 
     /// Set a setting, after showing its explanation
-    ///
-    /// The value is read from a hidden prompt, or from stdin when piped, so
-    /// it stays out of shell history and `ps`:
-    ///     pbpaste | secrets set HOSTING_API_TOKEN
-    ///
-    /// file and document accept only settings listed in example.env (add
-    /// new ones there, with a comment, first); environment accepts any name.
+    #[command(after_help = "\
+Reads the value from a hidden prompt, or stdin: pbpaste | secrets set NAME
+file and document accept only settings in example.env; environment, any name.")]
     Set {
         /// Setting name; without it, pick one
         name: Option<String>,
     },
 
-    /// Print `export` lines for every setting, for .envrc: eval "$(secrets env)"
-    ///
-    /// Settings that aren't stored get their example.env default. Output
-    /// holds secret values, so it won't print to a terminal.
+    /// Print `export` lines: eval "$(secrets env)"
+    #[command(after_help = "\
+Unstored settings get example.env's default. Won't print to a terminal.
+--refs is for op run: op run --env-file=<(secrets env --refs) -- COMMAND")]
     Env {
-        /// Print example.env with op:// references in place of values (no
-        /// secrets), for `op run --env-file=<(secrets env --refs) -- COMMAND`
-        /// (method document only)
+        /// Print example.env with op:// references (document only; no secrets)
         #[arg(short, long, conflicts_with = "direnv")]
         refs: bool,
 
-        /// For .envrc: eval "$(secrets env --direnv)". Also prints a
-        /// `watch_file` line, so direnv reloads when example.env or .env
-        /// changes, or `secrets set` or `secrets import` changes a setting.
-        /// It comes first, so it still takes effect if loading fails.
+        /// For .envrc: first print `watch_file`, so direnv reloads on changes
         #[arg(short = 'D', long)]
         direnv: bool,
     },
 
-    /// Run COMMAND with the settings in its environment (and only its)
+    /// Run COMMAND with the settings in its environment
     Run {
         #[arg(
             required = true,
@@ -181,7 +161,7 @@ enum Cmd {
         new: bool,
     },
 
-    /// Print a setting's explanation from example.env
+    /// Print a setting's explanation
     Describe { name: String },
 }
 
