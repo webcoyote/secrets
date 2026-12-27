@@ -84,8 +84,10 @@ it as `extra` where it's still stored; the user can delete it there.
 
 ## Running commands that need the settings
 
-If direnv loaded `.envrc`, the settings are already in the environment.
-Otherwise, or to give them to one command only:
+If direnv loaded `.envrc` and it runs `secrets env`, the settings are
+already in the environment. If `.envrc` says "Settings are NOT loaded into
+this shell" (made by `secrets envrc --scope command`), or there's no
+`.envrc`, or to give them to one command only:
 
 ```bash
 secrets run -- npm run dev
@@ -115,6 +117,9 @@ editing `.env`, reload by themselves.
    values stay out of your view.
 4. Load the settings with direnv: `secrets -m doc -v VAULT envrc >> .envrc`,
    then ask the user to run `direnv allow` (you can't approve it for them).
+   Ask whether every program started from the shell should get the settings
+   (the default), or only commands run with `secrets run`: for that, add
+   `--scope command`.
 5. Make sure `.gitignore` has `.env*` and `!.envrc`.
 6. Run `secrets list` and ask the user to set each `empty` setting that needs
    a value.

@@ -142,7 +142,7 @@ or `-v`/`$ONEPASSWORD_VAULT` and `-d`/`$ONEPASSWORD_DOCUMENT`.
 | `secrets run -- COMMAND` | Run one command with the settings in its environment |
 | `secrets pick [-n]` | Pick a setting and print its name |
 | `secrets describe NAME` | Print a setting's explanation |
-| `secrets envrc` | Print a `.envrc` block that loads the settings |
+| `secrets envrc [-s SCOPE]` | Print a `.envrc` block that loads the settings into the shell, or with `-s command` only configures `secrets` for `secrets run` |
 
 Without NAME, `get` and `set` show a picker. `set` accepts only settings in
 `example.env` (add new ones there, with a comment, first), except with the
@@ -189,6 +189,36 @@ cancel, direnv shows the error and loads no settings.
 | **Who can see the secrets** | Every program started from that shell | Only that command and its children |
 | **Picks up changed values** | Automatically for `.env` and `secrets set`; otherwise after `direnv reload` | Every run |
 | **Best for** | Many commands, mostly your own scripts | One or two programs, such as a dev server |
+
+### Keeping secrets out of the shell
+
+To give the settings only to the commands you choose, make the block with
+`--scope command` (`-s command`):
+
+```bash
+secrets -m doc -v Private envrc --scope command >> .envrc
+```
+
+It sets the same method and 1Password names, so `secrets run`, `set` and
+`list` work in the directory without flags, but loads no settings:
+
+```bash
+export SECRETS_METHOD=document
+export ONEPASSWORD_VAULT=Private
+export ONEPASSWORD_DOCUMENT=myproject
+# Settings are NOT loaded into this shell. Give them to one command at a time:
+#   secrets run -- COMMAND ARGS...
+if ! has secrets; then
+    log_error "secrets not found: install it to run commands with this project's settings"
+fi
+```
+
+Your editor, dependency install scripts and AI agents started from the shell
+then don't get the secrets, and with the 1Password methods each
+`secrets run` asks 1Password, so you approve each use. `.envrc` is
+committed, so the scope applies to everyone who clones the project. The
+default, `--scope shell`, prints the block shown at the start of this
+section.
 
 ## Methods
 

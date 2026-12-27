@@ -166,8 +166,24 @@ Unstored settings get example.env's default. Won't print to a terminal.
     /// Print a .envrc block that loads the settings: secrets envrc >> .envrc
     #[command(after_help = "\
 Uses -m and the 1Password names given, or set in the environment. The
-document or Environment name defaults to the repo's directory name.")]
-    Envrc,
+document or Environment name defaults to the repo's directory name.
+--scope shell: every program started from the shell gets the settings.
+--scope command: the block only configures secrets; give the settings to
+  one command at a time with `secrets run -- COMMAND`.")]
+    Envrc {
+        /// Who gets the settings: the shell, or only `secrets run` commands
+        #[arg(short, long, value_enum, default_value = "shell")]
+        scope: Scope,
+    },
+}
+
+/// Which processes `secrets envrc`'s block gives the settings to.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Scope {
+    /// The shell, and every program started from it
+    Shell,
+    /// Only commands run with `secrets run -- COMMAND`
+    Command,
 }
 
 /// An error that ends the program with CODE, printing MESSAGE (if any).
@@ -237,7 +253,7 @@ fn open_store<'a>(cli: &Cli, project: &'a Project) -> Result<Box<dyn Store + 'a>
 }
 
 /// The .envrc block `secrets envrc` prints.
-fn envrc(cli: &Cli, project: &Project) -> Result<String> {
+fn envrc(cli: &Cli, project: &Project, scope: Scope) -> Result<String> {
     let given = |v: &Option<String>| v.clone().filter(|v| !v.is_empty());
     let repo = project
         .top
@@ -245,10 +261,16 @@ fn envrc(cli: &Cli, project: &Project) -> Result<String> {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "settings".into());
     let set = |name: &str, value: &str| format!("export {name}={}\n", file::quote_value(value));
-    let mut out = String::from(
-        "# Load this project's settings and secrets with the secrets tool (secrets -h).\n\
-         # example.env lists and explains them. Made by `secrets envrc`.\n",
-    );
+    let mut out = match scope {
+        Scope::Shell => String::from(
+            "# Load this project's settings and secrets with the secrets tool (secrets -h).\n\
+             # example.env lists and explains them. Made by `secrets envrc`.\n",
+        ),
+        Scope::Command => String::from(
+            "# Configure the secrets tool (secrets -h) for this project's settings and secrets.\n\
+             # example.env lists and explains them. Made by `secrets envrc --scope command`.\n",
+        ),
+    };
     match cli.method {
         Method::File => {
             out.push_str(
@@ -278,16 +300,28 @@ fn envrc(cli: &Cli, project: &Project) -> Result<String> {
             out.push_str(&set("ONEPASSWORD_DOCUMENT", &doc));
         }
     }
-    if !matches!(cli.method, Method::File) {
-        out.push_str("# After changes in the 1Password app, run `direnv reload`\n");
+    match scope {
+        Scope::Shell => {
+            if !matches!(cli.method, Method::File) {
+                out.push_str("# After changes in the 1Password app, run `direnv reload`\n");
+            }
+            out.push_str(
+                "if has secrets; then\n\
+                 \x20   eval \"$(secrets env --direnv)\"\n\
+                 else\n\
+                 \x20   log_error \"secrets not found: install it to load this project's settings\"\n\
+                 fi\n",
+            );
+        }
+        // secrets run reads fresh values every time: no watch_file, no reload
+        Scope::Command => out.push_str(
+            "# Settings are NOT loaded into this shell. Give them to one command at a time:\n\
+             #   secrets run -- COMMAND ARGS...\n\
+             if ! has secrets; then\n\
+             \x20   log_error \"secrets not found: install it to run commands with this project's settings\"\n\
+             fi\n",
+        ),
     }
-    out.push_str(
-        "if has secrets; then\n\
-         \x20   eval \"$(secrets env --direnv)\"\n\
-         else\n\
-         \x20   log_error \"secrets not found: install it to load this project's settings\"\n\
-         fi\n",
-    );
     Ok(out)
 }
 
@@ -336,8 +370,8 @@ fn run(cli: Cli) -> Result<()> {
         print!("{}", project.example.comment(name));
         return Ok(());
     }
-    if let Cmd::Envrc = &cli.command {
-        print!("{}", envrc(&cli, &project)?);
+    if let Cmd::Envrc { scope } = &cli.command {
+        print!("{}", envrc(&cli, &project, *scope)?);
         return Ok(());
     }
     let store = open_store(&cli, &project)?;
@@ -474,7 +508,7 @@ fn run(cli: Cli) -> Result<()> {
             println!("{}", ui::pick(&project.example, &names, *new)?);
         }
 
-        Cmd::Describe { .. } | Cmd::Envrc => unreachable!("handled above"),
+        Cmd::Describe { .. } | Cmd::Envrc { .. } => unreachable!("handled above"),
     }
     Ok(())
 }
