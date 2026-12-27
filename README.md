@@ -49,13 +49,101 @@ those explanations wherever you choose or change a setting.
 
 ## Install
 
+Each [release](https://github.com/webcoyote/secrets/releases) has a
+prebuilt `secrets` for macOS, Linux and Windows (x86-64 and ARM64), and a
+`SHA256SUMS` file to check the downloads against. The commands below
+install the latest one in `~/.local/bin` (on Windows,
+`%LOCALAPPDATA%\Programs\secrets`); make sure that directory is on your
+`PATH`. Run them again to upgrade.
+
+### macOS
+
 ```bash
-cargo install --locked --git <this repo's URL>
+(
+set -e
+tag=$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/webcoyote/secrets/releases/latest)
+tag=${tag##*/}
+name=secrets-$tag-$(uname -m | sed 's/arm64/aarch64/')-apple-darwin
+cd "$(mktemp -d)"
+curl -fsSLO "https://github.com/webcoyote/secrets/releases/download/$tag/$name.tar.gz"
+curl -fsSLO "https://github.com/webcoyote/secrets/releases/download/$tag/SHA256SUMS"
+shasum -a 256 -c --ignore-missing SHA256SUMS
+tar -xzf "$name.tar.gz"
+mkdir -p ~/.local/bin
+install -m 755 "$name/secrets" ~/.local/bin/
+)
+secrets --version
 ```
+
+If you download the archive with a browser instead, macOS quarantines it
+and refuses to run the unsigned binary; clear that with
+`xattr -d com.apple.quarantine ~/.local/bin/secrets`.
+
+### Linux
+
+The Linux builds are static (musl), so they run on any distribution.
+
+```bash
+(
+set -e
+tag=$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/webcoyote/secrets/releases/latest)
+tag=${tag##*/}
+name=secrets-$tag-$(uname -m)-unknown-linux-musl
+cd "$(mktemp -d)"
+curl -fsSLO "https://github.com/webcoyote/secrets/releases/download/$tag/$name.tar.gz"
+curl -fsSLO "https://github.com/webcoyote/secrets/releases/download/$tag/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+tar -xzf "$name.tar.gz"
+mkdir -p ~/.local/bin
+install -m 755 "$name/secrets" ~/.local/bin/
+)
+secrets --version
+```
+
+### Windows
+
+In PowerShell:
+
+```powershell
+$tag  = (Invoke-RestMethod https://api.github.com/repos/webcoyote/secrets/releases/latest).tag_name
+$arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
+$name = "secrets-$tag-$arch-pc-windows-msvc"
+$url  = "https://github.com/webcoyote/secrets/releases/download/$tag"
+$tmp  = New-Item -ItemType Directory (Join-Path $env:TEMP ([guid]::NewGuid()))
+$zip  = Join-Path $tmp "$name.zip"
+$sums = Join-Path $tmp 'SHA256SUMS'
+Invoke-WebRequest "$url/$name.zip" -OutFile $zip
+Invoke-WebRequest "$url/SHA256SUMS" -OutFile $sums
+$want = (Get-Content $sums | Where-Object { $_ -like "* $name.zip" }).Split(' ')[0]
+if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $want) { throw "Checksum mismatch for $name.zip" }
+Expand-Archive $zip $tmp
+$dir = Join-Path $env:LOCALAPPDATA 'Programs\secrets'
+New-Item -ItemType Directory -Force $dir | Out-Null
+Copy-Item (Join-Path $tmp "$name\secrets.exe") $dir -Force
+$path = [Environment]::GetEnvironmentVariable('Path', 'User')
+if (($path -split ';') -notcontains $dir) {
+    [Environment]::SetEnvironmentVariable('Path', "$path;$dir", 'User')
+}
+```
+
+Open a new terminal so it sees the new `PATH`. `secrets` needs `bash` on
+the `PATH`: install [Git for Windows](https://gitforwindows.org), which
+includes it. The `file` method makes `.env` a symbolic link, which Windows
+allows only with **Developer Mode** turned on (Settings → System → For
+developers) or as an administrator.
+
+### From source
+
+With [Rust](https://rustup.rs) installed, on any platform:
+
+```bash
+cargo install --locked --git https://github.com/webcoyote/secrets
+```
+
+### What else you need
 
 | Tool | Needed for |
 |---|---|
-| [Rust](https://rustup.rs) | Building `secrets` |
 | bash, git | Always: `secrets` reads `.env` and `example.env` by having bash source them |
 | [1Password CLI](https://developer.1password.com/docs/cli/) (`op`) 2.44+, with the desktop app integration | Methods `environment` and `document` |
 | [direnv](https://direnv.net) | Optional: loading settings into your shell |
