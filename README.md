@@ -61,6 +61,29 @@ cargo install --locked --git <this repo's URL>
 | [direnv](https://direnv.net) | Optional: loading settings into your shell |
 | [fzf](https://github.com/junegunn/fzf) | Optional: a searchable picker that shows each setting's explanation (otherwise a numbered menu) |
 
+### Unlocking 1Password with Touch ID
+
+`secrets` never asks for your 1Password password: it runs `op`, which
+unlocks with Touch ID once the 1Password app has **Settings → Security →
+Unlock using Touch ID** and **Settings → Developer → Integrate with
+1Password CLI** turned on. There's no need for `eval $(op signin)`.
+
+If `op` asks for your password anyway, run `op signin --debug` (Ctrl-C at
+the password prompt). A line like
+
+```text
+Skipped loading desktop app settings file ... settings.json: operation not permitted
+```
+
+means macOS stopped `op` from reading the 1Password app's data, so `op`
+can't reach the app. The terminal app, or the program that starts its
+shells, needs permission. Give it access in **System Settings → Privacy &
+Security → Full Disk Access**, then restart it. Some terminals start shells
+from a separate background program that stays running when you quit them.
+That program is the one that needs the access, and the one to restart. For
+example, the Rex terminal uses `Rex Server.app` in
+`~/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/`.
+
 ## Set up a project
 
 1. Write `example.env`, one setting per line, each explained by a comment:
