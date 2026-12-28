@@ -261,7 +261,7 @@ example_names() {
 
 # Whether example.env lists NAME.
 in_example() {
-    grep -qxF -- "$1" < <(example_names)
+    grep -qxF -- "$1" <<<"$(example_names)"
 }
 
 # Names assigned in FILE by `NAME=...` or `export NAME=...` lines.

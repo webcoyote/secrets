@@ -117,7 +117,9 @@ EOF
 run_snippet() {
     local tool="$1" snippet="$2" out status=0
     reset_repo
-    out="$(trap - ERR; X="$tool" bash -c "$snippet" 2>&1)" || status=$?
+    # CI starts jobs with SIGPIPE ignored, which bash can't undo: restore its
+    # default, as in a terminal, or a closed pipe makes a write fail noisily
+    out="$(trap - ERR; X="$tool" perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV' bash -c "$snippet" 2>&1)" || status=$?
     printf '%s\nexit %s\n' "$out" "$status" \
         | BIN="$SECRETS_BIN" NAME="$SCRIPT" perl -pe 's/\Q$ENV{BIN}\E -m \w+/TOOL/g; s/\b(secrets|\Q$ENV{NAME}\E)\b/TOOL/g'
 }
