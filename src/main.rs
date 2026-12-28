@@ -219,6 +219,13 @@ pub fn exit(code: i32, message: impl Into<String>) -> anyhow::Error {
 }
 
 fn main() {
+    // Rust ignores SIGPIPE, so printing to a closed pipe (secrets list |
+    // head -1) panics. Restore the default: exit quietly, like other tools.
+    #[cfg(unix)]
+    // SAFETY: called first, before any other thread exists
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     let cli = Cli::parse();
     if let Err(e) = run(cli) {
         match e.downcast_ref::<Exit>() {
