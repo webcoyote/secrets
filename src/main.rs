@@ -166,7 +166,8 @@ Unstored settings get example.env's default. Won't print to a terminal.
     /// Print a .envrc block that loads the settings: secrets envrc >> .envrc
     #[command(after_help = "\
 Uses -m and the 1Password names given, or set in the environment. The
-document or Environment name defaults to the repo's directory name.
+document or Environment name defaults to the repo's directory name, then
+for a project in a subdirectory, its path in the repo: myrepo-web-api.
 --scope shell: every program started from the shell gets the settings.
 --scope command: the block only configures secrets; give the settings to
   one command at a time with `secrets run -- COMMAND`.")]
@@ -218,6 +219,13 @@ pub fn exit(code: i32, message: impl Into<String>) -> anyhow::Error {
 }
 
 fn main() {
+    // Rust ignores SIGPIPE, so printing to a closed pipe (secrets list |
+    // head -1) panics. Restore the default: exit quietly, like other tools.
+    #[cfg(unix)]
+    // SAFETY: called first, before any other thread exists
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     let cli = Cli::parse();
     if let Err(e) = run(cli) {
         match e.downcast_ref::<Exit>() {
@@ -289,11 +297,7 @@ fn local(account: Option<String>) -> String {
 /// The .envrc block `secrets envrc` prints.
 fn envrc(cli: &Cli, project: &Project, scope: Scope) -> Result<String> {
     let given = |v: &Option<String>| v.clone().filter(|v| !v.is_empty());
-    let repo = project
-        .top
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "settings".into());
+    let repo = project.default_name();
     let set = |name: &str, value: &str| format!("export {name}={}\n", file::quote_value(value));
     let mut out = match scope {
         Scope::Shell => String::from(
@@ -307,9 +311,20 @@ fn envrc(cli: &Cli, project: &Project, scope: Scope) -> Result<String> {
     };
     match cli.method {
         Method::File => {
-            out.push_str(
-                "# Stored in .env, a link to .git/secrets_/.env (secrets import makes it)\n",
-            );
+            let store: Vec<String> = project
+                .rel
+                .iter()
+                .map(|c| c.to_string_lossy().into_owned())
+                .collect();
+            let store = [".git/secrets_".to_string()]
+                .into_iter()
+                .chain(store)
+                .chain([".env".to_string()])
+                .collect::<Vec<_>>()
+                .join("/");
+            out.push_str(&format!(
+                "# Stored in .env, a link to {store} (secrets import makes it)\n"
+            ));
             out.push_str(&set("SECRETS_METHOD", "file"));
         }
         Method::Environment => {

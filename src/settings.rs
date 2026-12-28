@@ -124,31 +124,71 @@ impl Example {
     }
 }
 
-/// The repo this runs in: its top directory and example.env.
+/// The project this runs in: the directory with example.env, the nearest
+/// one from the current directory up to the top of the git repo. A repo may
+/// hold several projects, in subdirectories.
 pub struct Project {
+    /// The project's directory
     pub top: PathBuf,
+    /// The repo's top directory
+    pub repo: PathBuf,
+    /// The project's directory relative to the repo's top: empty at the top
+    pub rel: PathBuf,
     pub example: Example,
 }
 
 impl Project {
     pub fn find() -> Result<Self> {
-        let top = git(&["rev-parse", "--show-toplevel"])
+        let repo = git(&["rev-parse", "--show-toplevel"])
             .map_err(|_| exit(1, "Run inside the git repo"))?;
-        let top = PathBuf::from(top);
-        let path = top.join("example.env");
-        if !path.exists() {
+        let repo = fs::canonicalize(&repo)?;
+        let cwd = fs::canonicalize(std::env::current_dir()?)?;
+        let top = cwd
+            .ancestors()
+            .take_while(|dir| dir.starts_with(&repo))
+            .find(|dir| dir.join("example.env").exists())
+            .map(Path::to_path_buf);
+        let Some(top) = top else {
+            let place = if cwd == repo {
+                format!("{}", repo.display())
+            } else {
+                format!("{}, or a directory above it in the repo", cwd.display())
+            };
             return Err(exit(
                 1,
                 format!(
-                    "No example.env in {}.\n\
+                    "No example.env in {place}.\n\
                      Create it first, listing each setting as a NAME= line below a comment that\n\
-                     explains it. Then run `secrets import`.",
-                    top.display()
+                     explains it. Then run `secrets import`."
                 ),
             ));
+        };
+        let rel = top.strip_prefix(&repo)?.to_path_buf();
+        let example = Example::load(top.join("example.env"))?;
+        Ok(Self {
+            top,
+            repo,
+            rel,
+            example,
+        })
+    }
+
+    /// The name of the project's document or Environment when none is given:
+    /// the repo's directory name, then for a project in a subdirectory, its
+    /// path in the repo, joined with `-` (myrepo-web-api).
+    pub fn default_name(&self) -> String {
+        let mut parts: Vec<String> = self
+            .repo
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .into_iter()
+            .collect();
+        parts.extend(self.rel.iter().map(|c| c.to_string_lossy().into_owned()));
+        if parts.is_empty() {
+            "settings".into()
+        } else {
+            parts.join("-")
         }
-        let example = Example::load(path)?;
-        Ok(Self { top, example })
     }
 
     /// ./.env: the file (method 1) or the values `import` copies to 1Password.
@@ -156,8 +196,8 @@ impl Project {
         self.top.join(".env")
     }
 
-    /// <git common dir>/secrets_: in a worktree .git is a file, hence the
-    /// common dir. Not created here.
+    /// <git common dir>/secrets_/<project dir in the repo>: in a worktree
+    /// .git is a file, hence the common dir. Not created here.
     pub fn secrets_dir(&self) -> Result<PathBuf> {
         let common = git(&[
             "-C",
@@ -166,7 +206,7 @@ impl Project {
             "--path-format=absolute",
             "--git-common-dir",
         ])?;
-        Ok(PathBuf::from(common).join("secrets_"))
+        Ok(PathBuf::from(common).join("secrets_").join(&self.rel))
     }
 
     /// A file `set` and `import` rewrite after changing a setting, so direnv
@@ -188,10 +228,19 @@ impl Project {
     }
 }
 
-/// Create DIR (mode 700) if it's missing.
+/// Create DIR, and any missing parents, with mode 700.
 pub fn create_private_dir(dir: &Path) -> Result<()> {
     if !dir.is_dir() {
-        fs::create_dir_all(dir)?;
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder
+            .create(dir)
+            .with_context(|| format!("Can't create {}", dir.display()))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

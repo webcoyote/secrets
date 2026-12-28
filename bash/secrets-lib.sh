@@ -37,7 +37,7 @@
 #   store_envrc         print the method's lines of the envrc block
 #   store_refs          env --refs (only if HAS_REFS)
 
-SECRETS_LIB_VERSION=0.2.1
+SECRETS_LIB_VERSION=0.3.0
 PROG="${0##*/}"
 if [[ "${VERSION:-}" != "$SECRETS_LIB_VERSION" ]]; then
     echo >&2 "$PROG is version ${VERSION:-unknown}, but ${BASH_SOURCE[0]} is $SECRETS_LIB_VERSION: install both from the same release"
@@ -315,6 +315,12 @@ source_values() {
     ' bash "$@" </dev/null)
 }
 
+# Create directory DIR, and any missing parents, with mode 700.
+make_private_dir() {
+    [[ -d "$1" ]] && return
+    { (umask 077 && mkdir -p "$1") && chmod 700 "$1"; } || die 1 "$PROG: Can't create $1"
+}
+
 # A file `set` and `import` rewrite after changing a setting, so direnv
 # (watching it: `env --direnv`) reloads. 1Password has no file to watch.
 # Holds no secrets.
@@ -322,16 +328,14 @@ stamp() {
     local common
     common="$(git -C "$TOP" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
         || die 1 "$PROG: git -C $TOP rev-parse --path-format=absolute --git-common-dir failed"
-    echo "$common/secrets_/changed"
+    echo "$common/secrets_${REL:+/$REL}/changed"
 }
 
 touch_stamp() {
     local stamp dir now
     stamp="$(set -e; stamp)" || exit
     dir="${stamp%/*}"
-    if [[ ! -d "$dir" ]]; then
-        { mkdir -p "$dir" && chmod 700 "$dir"; } || die 1 "$PROG: Can't create $dir"
-    fi
+    make_private_dir "$dir"
     if [[ -n "${EPOCHREALTIME:-}" ]]; then now="${EPOCHREALTIME/[.,]/}000"; else now="$(date +%s)000000000"; fi
     echo "$now" >"$stamp" || die 1 "$PROG: Can't write $stamp"
 }
@@ -667,7 +671,7 @@ EOF
 }
 
 main() {
-    local cmd="" args=() dashdash=false a flags used argc=$# row any_global=false
+    local cmd="" args=() dashdash=false a flags used argc=$# row any_global=false repo cwd place
     local force=false reveal=false refs=false direnv=false new=false scope=shell
 
     # Options may come before or after the command, as with clap
@@ -788,10 +792,25 @@ main() {
     # Needs no project: it may be printed anywhere
     [[ $cmd != local ]] || { cmd_local; exit 0; }
 
-    TOP="$(trap - ERR; git rev-parse --show-toplevel 2>/dev/null)" || die 1 "Run inside the git repo"
+    # The project: the nearest directory with example.env, from here up to
+    # the top of the repo. REL: where it is in the repo ("" at the top).
+    repo="$(trap - ERR; git rev-parse --show-toplevel 2>/dev/null)" || die 1 "Run inside the git repo"
+    repo="$(cd -P "$repo" && pwd -P)"
+    cwd="$(pwd -P)"
+    TOP="$cwd"
+    while [[ ! -e "$TOP/example.env" && "$TOP" == "$repo"/* ]]; do TOP="${TOP%/*}"; done
+    REL="${TOP#"$repo"}"
+    REL="${REL#/}"
+    # The document's or Environment's name when none is given: the repo's
+    # name, then the project's path in it, joined with - (myrepo-web-api)
+    DEFAULT_NAME="${repo##*/}${REL:+-${REL//\//-}}"
+    DEFAULT_NAME="${DEFAULT_NAME#-}"
+    [[ -n "$DEFAULT_NAME" ]] || DEFAULT_NAME=settings
     EXAMPLE="$TOP/example.env"
     if [[ ! -e "$EXAMPLE" ]]; then
-        die 1 "No example.env in $TOP.
+        place="$repo"
+        [[ "$cwd" == "$repo" ]] || place="$cwd, or a directory above it in the repo"
+        die 1 "No example.env in $place.
 Create it first, listing each setting as a NAME= line below a comment that
 explains it. Then run \`$PROG import\`."
     elif [[ -d "$EXAMPLE" ]]; then

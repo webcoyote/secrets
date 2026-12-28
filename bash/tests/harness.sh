@@ -88,7 +88,7 @@ export -f pty feed
 # The fixture: example.env and .env, fresh for every run.
 reset_repo() {
     cd "$REPO" || exit 1
-    rm -rf .env .env.* example.env e.bak s .git/secrets_ "$FAKE_OP_STATE" "$FAKE_OP_STATE.envs"
+    rm -rf .env .env.* example.env e.bak s sub .git/secrets_ "$FAKE_OP_STATE" "$FAKE_OP_STATE.envs"
     rm -rf "$WORK/wt"
     git worktree prune
     cat >example.env <<'EOF'

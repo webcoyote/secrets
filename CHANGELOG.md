@@ -1,0 +1,93 @@
+# Changelog
+
+All notable changes to `secrets` and the bash scripts (`fsecrets`,
+`esecrets`, `dsecrets`).
+
+## [0.3.0] - 2026-12-28
+
+### Added
+
+- `secrets local` prints a sample `.envrc.local`, for settings that belong to
+  this machine and stay out of git. It sets `OP_ACCOUNT`, the 1Password
+  account `op` uses, to `$OP_ACCOUNT` or else `my.1password.com`. This matters
+  when you're signed in to several accounts that have vaults with the same
+  name.
+- The block `secrets envrc` prints now loads `.envrc.local`, if there is
+  one, after its own settings, so it can override them.
+- A repo can hold several projects. A project is the directory with
+  `example.env`, found from the current directory up to the top of the
+  repo; before, `secrets` used only the repo's top directory. With the file
+  method, a project in subdirectory `DIR` keeps its settings in
+  `.git/secrets_/DIR/.env`. `secrets envrc` names its document or
+  Environment after the repo and the directory (`myrepo-web-api`).
+
+### Changed
+
+- Without `example.env`, every command now explains how to create it,
+  instead of failing with "No such file or directory".
+- When the document method can't find its vault, the error names the
+  1Password account and suggests `--vault` or `OP_ACCOUNT`. It no longer
+  passes on `op`'s "isn't a vault in this account". The check reads
+  `op vault list` and `op whoami` as JSON, and runs only after a failure.
+- The bash scripts share their common code in `secrets-lib.sh`, which
+  releases now include. Install it next to the scripts: they stop with an
+  error if it's missing or from another version.
+- `fsecrets --help` aligns each page's options as clap does.
+
+### Fixed
+
+- `secrets` exits quietly when its output pipe closes early, as in
+  `secrets list | head -1`, instead of panicking with "Broken pipe".
+- The bash scripts no longer cut values like `--environment=-ex` short.
+- `esecrets` and `dsecrets` reject a 1Password setting that contains a NUL
+  character, instead of misreading it.
+
+## [0.2.1] - 2026-12-27
+
+### Added
+
+- `fsecrets`, `esecrets` and `dsecrets`: the file, environment and document
+  methods as bash scripts (bash 3.2+), with the same commands and options as
+  `secrets`. Releases include them, covered by `SHA256SUMS`.
+- Differential tests that run every scenario with `secrets` and with each
+  script, under macOS's bash 3.2 and a newer bash, and check that the outputs
+  match. CI runs them.
+- INSTALL.md, with install commands for each platform, from source, and for
+  the bash scripts.
+
+## [0.2.0] - 2026-12-26
+
+### Added
+
+- `secrets envrc --scope command` (`-s command`) prints a `.envrc` block that
+  configures `secrets` but loads no settings into the shell. Programs get
+  them only through `secrets run -- COMMAND`. The default, `--scope shell`,
+  is unchanged.
+- Documentation for unlocking 1Password with Touch ID, and SECURITY.md.
+
+### Changed
+
+- The CI and release workflows pin actions to commits and run with
+  read-only permissions by default. Dependabot keeps the actions up to date.
+
+## [0.1.0] - 2026-12-26
+
+First release: `secrets`, one command for three ways to store a project's
+settings and secrets, chosen with `--method` or `$SECRETS_METHOD`:
+
+- `file`: `.env`, a link to `.git/secrets_/.env` (mode 600), safe from
+  `git clean` and shared by every worktree
+- `environment`: a 1Password Environment, one secret per setting
+- `document`: a 1Password document, one concealed field per setting
+
+### Added
+
+- Commands `import` (alias `setup`), `list`, `get`, `set`, `env`, `run`,
+  `pick`, `describe` and `envrc`, for every method. `example.env` lists and
+  explains every setting.
+- `secrets env --direnv` for `.envrc`: it prints a `watch_file` line first,
+  so direnv reloads when settings change, even if loading fails.
+- `secrets envrc` prints a `.envrc` block that loads the settings.
+- Secret values reach `op` through pipes, never as command arguments.
+- An agent skill for using `secrets` safely.
+- Release builds for macOS, Linux and Windows (x86-64 and ARM64).
