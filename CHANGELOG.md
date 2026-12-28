@@ -3,6 +3,17 @@
 All notable changes to `secrets` and the bash scripts (`fsecrets`,
 `esecrets`, `dsecrets`).
 
+## [0.3.1] - 2026-12-28
+
+### Fixed
+
+- The bash scripts check names against `example.env` without process
+  substitution, which failed in CI.
+
+### Changed
+
+- Pushing a new version to main tags it and starts its release.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added
