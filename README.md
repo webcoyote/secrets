@@ -15,13 +15,6 @@
 
 <br clear="left">
 
-> [!NOTE]
-> This tool was created based on exploratory work done in
-> [env-secrets-compared](https://github.com/webcoyote/env-secrets-compared):
-> it compares the three methods (security, offline use, sharing, editing) and
-> does the same with short shell scripts and no build step. `secrets` started
-> there, as one command for all three.
-
 Keep a project's settings and secrets (API tokens, passwords) out of git,
 with one command whichever way you store them:
 
@@ -34,6 +27,18 @@ with one command whichever way you store them:
 In every method, the committed `example.env` lists every setting, explains
 each one in the comment above it, and gives its default. `secrets` shows
 those explanations wherever you choose or change a setting.
+
+> [!NOTE]
+> This tool was created based on exploratory work done in
+> [env-secrets-compared](https://github.com/webcoyote/env-secrets-compared):
+> it compares the three methods (security, offline use, sharing, editing) and
+> does the same with short shell scripts and no build step.
+
+> [!NOTE]
+> Some folks may prefer not to run a binary application to manage their
+> secrets. This repo also contains bash scripts (bash 3.2+) that implement
+> the same behavior: `fsecrets` (file), `esecrets` (environment) and
+> `dsecrets` (document).
 
 ## Contents
 

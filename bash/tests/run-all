@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+trap 'echo >&2 "❌ [${BASH_SOURCE[0]}:$LINENO]: $BASH_COMMAND: exit $?"' ERR
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Run every test suite: dsecrets, esecrets and fsecrets against the secrets tool.
+
+main() {
+    local suite failed=""
+    shellcheck --version >/dev/null 2>&1 || { echo >&2 "shellcheck required"; exit 1; }
+    shellcheck -x "$SCRIPT_DIR/../dsecrets" "$SCRIPT_DIR/../esecrets" "$SCRIPT_DIR/../fsecrets" \
+        "$SCRIPT_DIR"/test-* "$SCRIPT_DIR/run-all" "$SCRIPT_DIR/fake-op" || failed="$failed shellcheck"
+    for suite in dsecrets esecrets fsecrets; do
+        "$SCRIPT_DIR/test-$suite" | grep -v '^pass ' || failed="$failed $suite"
+    done
+    [[ -z "$failed" ]] || { echo >&2 "❌ Failed:$failed"; exit 1; }
+}
+
+{ main "$@"; exit $?; }
