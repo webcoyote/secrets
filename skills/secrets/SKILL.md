@@ -31,7 +31,8 @@ messages.
   environment (`env`, `printenv`, `echo $TOKEN`).
 - Safe, value-free commands: `secrets list`, `secrets get NAME` (explanation
   and set/empty/missing only), `secrets describe NAME`,
-  `secrets -m doc env --refs` (`op://` references), `secrets envrc`.
+  `secrets -m doc env --refs` (`op://` references), `secrets envrc`,
+  `secrets local`.
 - To check whether a setting has a value, use `secrets list` or
   `secrets get NAME`, not its value.
 
@@ -119,7 +120,9 @@ editing `.env`, reload by themselves.
    then ask the user to run `direnv allow` (you can't approve it for them).
    Ask whether every program started from the shell should get the settings
    (the default), or only commands run with `secrets run`: for that, add
-   `--scope command`.
+   `--scope command`. If the user has more than one 1Password account, the
+   account goes in `.envrc.local`, kept out of git: `secrets local >
+   .envrc.local` prints a sample with `OP_ACCOUNT`; ask which account to use.
 5. Make sure `.gitignore` has `.env*` and `!.envrc`.
 6. Run `secrets list` and ask the user to set each `empty` setting that needs
    a value.

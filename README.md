@@ -100,6 +100,13 @@ the 1Password methods), and how to unlock 1Password with Touch ID.
    direnv allow
    ```
 
+   If you have more than one 1Password account, say which one this project
+   uses in `.envrc.local` (see [Settings for this machine](#settings-for-this-machine)):
+
+   ```bash
+   secrets local > .envrc.local    # then edit OP_ACCOUNT
+   ```
+
 4. Keep settings files out of git, in `.gitignore`:
 
    ```gitignore
@@ -126,6 +133,7 @@ or `-v`/`$ONEPASSWORD_VAULT` and `-d`/`$ONEPASSWORD_DOCUMENT`.
 | `secrets pick [-n]` | Pick a setting and print its name |
 | `secrets describe NAME` | Print a setting's explanation |
 | `secrets envrc [-s SCOPE]` | Print a `.envrc` block that loads the settings into the shell, or with `-s command` only configures `secrets` for `secrets run` |
+| `secrets local` | Print a sample `.envrc.local`, for settings kept out of git such as `OP_ACCOUNT` |
 
 Without NAME, `get` and `set` show a picker. `set` accepts only settings in
 `example.env` (add new ones there, with a comment, first), except with the
@@ -151,6 +159,11 @@ or else `example.env`'s default. They also include stored settings that
 export SECRETS_METHOD=document
 export ONEPASSWORD_VAULT=Private
 export ONEPASSWORD_DOCUMENT=myproject
+
+# .envrc.local, kept out of git, holds settings for this machine, such as
+# OP_ACCOUNT (the 1Password account). `secrets local` prints a sample.
+source_env_if_exists .envrc.local
+
 if has secrets; then
     eval "$(secrets env --direnv)"
 else
@@ -166,6 +179,27 @@ the 1Password app, run `direnv reload`. The `watch_file` line comes before
 the settings are read, so it still applies if reading fails; the settings
 are printed all together or not at all. If 1Password is locked and you
 cancel, direnv shows the error and loads no settings.
+
+### Settings for this machine
+
+The block loads `.envrc.local`, if there is one, after its own settings, so
+it can override them. It's for settings that belong to you rather than the
+project. `secrets local` prints a sample:
+
+```bash
+export OP_ACCOUNT=my.1password.com
+```
+
+`OP_ACCOUNT` tells `op` which 1Password account to use. You need it when you
+are signed in to more than one account, such as a personal one and a
+business one, and both have a vault with the same name. Without it, `op`
+usually uses the account you signed in to most recently. The value is a
+sign-in address (`my.1password.com` for individual and family accounts,
+`yourco.1password.com` for a business), an account UUID or a user ID:
+`op account list` shows them. None of these is a credential, but a business
+address shows where you work, so keep `.envrc.local` out of git (`.env*` in
+`.gitignore` covers it). `secrets local` uses `$OP_ACCOUNT` if it's set.
+direnv reloads when `.envrc.local` changes.
 
 | | `.envrc` (direnv) | `secrets run -- COMMAND` |
 |---|---|---|
@@ -189,6 +223,11 @@ It sets the same method and 1Password names, so `secrets run`, `set` and
 export SECRETS_METHOD=document
 export ONEPASSWORD_VAULT=Private
 export ONEPASSWORD_DOCUMENT=myproject
+
+# .envrc.local, kept out of git, holds settings for this machine, such as
+# OP_ACCOUNT (the 1Password account). `secrets local` prints a sample.
+source_env_if_exists .envrc.local
+
 # Settings are NOT loaded into this shell. Give them to one command at a time:
 #   secrets run -- COMMAND ARGS...
 if ! has secrets; then
