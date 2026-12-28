@@ -114,6 +114,18 @@ the 1Password methods), and how to unlock 1Password with Touch ID.
    !.envrc
    ```
 
+### Several projects in one repo
+
+A project is the directory with `example.env`: `secrets` uses the nearest
+one from the current directory up to the top of the git repo. So a repo can
+hold several projects, each in its own directory with its own `example.env`,
+`.env` and `.envrc`, and commands work from any directory below one.
+
+With the `file` method, each project's settings are stored apart, in
+`.git/secrets_/DIR/.env`. With the 1Password methods, give each project its
+own document or Environment: `secrets envrc` names it after the repo and the
+project's directory, such as `myrepo-web-api` for `web/api`.
+
 ## Commands
 
 `--method` (`-m`) or `$SECRETS_METHOD` chooses the method (default `file`).
@@ -247,7 +259,8 @@ section.
 ### file
 
 The real file is `.git/secrets_/.env` (in a worktree, under the common git
-directory), and `./.env` is a relative link to it. Because it's inside
+directory), or `.git/secrets_/DIR/.env` for a project in subdirectory `DIR`,
+and `./.env` is a relative link to it. Because it's inside
 `.git`, `git clean -fxd` can't delete it, every worktree shares it, and git
 can't commit it.
 

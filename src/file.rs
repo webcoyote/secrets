@@ -19,7 +19,7 @@ pub struct FileStore<'a> {
 }
 
 impl FileStore<'_> {
-    /// <git common dir>/secrets_, created if needed.
+    /// <git common dir>/secrets_/<project dir in the repo>, created if needed.
     fn secrets_dir(&self) -> Result<PathBuf> {
         let dir = self.project.secrets_dir()?;
         create_private_dir(&dir)?;
