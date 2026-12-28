@@ -135,7 +135,19 @@ impl Project {
         let top = git(&["rev-parse", "--show-toplevel"])
             .map_err(|_| exit(1, "Run inside the git repo"))?;
         let top = PathBuf::from(top);
-        let example = Example::load(top.join("example.env"))?;
+        let path = top.join("example.env");
+        if !path.exists() {
+            return Err(exit(
+                1,
+                format!(
+                    "No example.env in {}.\n\
+                     Create it first, listing each setting as a NAME= line below a comment that\n\
+                     explains it. Then run `secrets import`.",
+                    top.display()
+                ),
+            ));
+        }
+        let example = Example::load(path)?;
         Ok(Self { top, example })
     }
 

@@ -2,21 +2,41 @@
 # Fake 1Password CLI (`op`) for the tests: just the commands the scripts use.
 # The document (one Secure Note item) is the JSON file $FAKE_OP_STATE;
 # Environments are JSON arrays of {name, value} in $FAKE_OP_STATE.envs/NAME.
-# FAKE_OP_FAIL_EDIT=1 makes every write fail.
+# FAKE_OP_FAIL_EDIT=1 makes every write fail. The account, my.1password.com,
+# has the vaults Private and Other, or $FAKE_OP_VAULTS (JSON). Its URL is
+# $FAKE_OP_URL if set (empty: whoami fails). FAKE_OP_SIGNED_OUT=1 makes every
+# command fail, as when 1Password is locked.
 set -euo pipefail
 
+[[ -z "${FAKE_OP_SIGNED_OUT:-}" ]] || { echo >&2 "[ERROR] account is not signed in"; exit 1; }
+VAULTS='[{"id": "vault1", "name": "Private"}, {"id": "vault2", "name": "Other"}]'
+[[ -z "${FAKE_OP_VAULTS:-}" ]] || VAULTS="$FAKE_OP_VAULTS"
+
 envfile() { echo "$FAKE_OP_STATE.envs/$1"; }
+# Fail as op does if VAULT (name, any case, or ID) isn't in the account.
+need_vault() {
+    jq -e --arg v "$1" 'any(.[]; .id == $v or (.name | ascii_downcase) == ($v | ascii_downcase))' \
+        <<<"$VAULTS" >/dev/null || { echo >&2 "[ERROR] \"$1\" isn't a vault in this account"; exit 1; }
+}
 refuse_writes() {
     [[ -z "${FAKE_OP_FAIL_EDIT:-}" ]] || { echo >&2 "[ERROR] write refused"; exit 1; }
 }
 
 case "${1:-} ${2:-}" in
+    "vault list") echo "$VAULTS" ;;
+    "whoami --format=json")
+        url="${FAKE_OP_URL-https://my.1password.com/}"
+        [[ -n "$url" ]] || { echo >&2 "[ERROR] whoami failed"; exit 1; }
+        jq -n --arg u "$url" '{url: $u, user_type: "HUMAN"}'
+        ;;
     "item get")
+        need_vault "$5"
         [[ -f "$FAKE_OP_STATE" && "$(jq -r .title "$FAKE_OP_STATE")" == "$3" ]] \
             || { echo >&2 "[ERROR] \"$3\" isn't an item in the \"$5\" vault"; exit 1; }
         cat "$FAKE_OP_STATE"
         ;;
     "item create")
+        need_vault "$4"
         refuse_writes
         jq --arg v "$4" '. + {id: "item1", vault: {id: "vault1", name: $v}}' >"$FAKE_OP_STATE"
         ;;

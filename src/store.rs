@@ -59,10 +59,7 @@ pub fn op(args: &[&str], input: Option<&[u8]>, quiet: bool) -> Result<Vec<u8>> {
             Stdio::inherit()
         })
         .spawn()
-        .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => exit(1, "op (1Password CLI) required"),
-            _ => e.into(),
-        })?;
+        .map_err(spawn_error)?;
     if let Some(input) = input {
         let mut stdin = child.stdin.take().expect("piped");
         let input = input.to_vec();
@@ -76,6 +73,28 @@ pub fn op(args: &[&str], input: Option<&[u8]>, quiet: bool) -> Result<Vec<u8>> {
         );
     }
     Ok(out.stdout)
+}
+
+fn spawn_error(e: std::io::Error) -> anyhow::Error {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => exit(1, "op (1Password CLI) required"),
+        _ => e.into(),
+    }
+}
+
+/// Run `op ARGS`, keeping its error messages: Ok(stdout), or Err(stderr) if
+/// it fails, for callers that may explain the failure better than op.
+pub fn op_or_stderr(args: &[&str]) -> Result<std::result::Result<Vec<u8>, Vec<u8>>> {
+    let out = Command::new("op")
+        .args(args)
+        .stdin(Stdio::inherit())
+        .output()
+        .map_err(spawn_error)?;
+    Ok(if out.status.success() {
+        Ok(out.stdout)
+    } else {
+        Err(out.stderr)
+    })
 }
 
 /// `op ARGS` output parsed as JSON.

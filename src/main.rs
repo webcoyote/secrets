@@ -175,6 +175,14 @@ document or Environment name defaults to the repo's directory name.
         #[arg(short, long, value_enum, default_value = "shell")]
         scope: Scope,
     },
+
+    /// Print a sample .envrc.local, for settings kept out of git: secrets local > .envrc.local
+    #[command(after_help = "\
+The block `secrets envrc` prints loads .envrc.local, if there is one, after
+its own settings. The sample sets OP_ACCOUNT, the 1Password account op uses,
+to $OP_ACCOUNT, else my.1password.com. Keep the file out of git: a
+.gitignore line `.env*` covers it.")]
+    Local,
 }
 
 /// Which processes `secrets envrc`'s block gives the settings to.
@@ -252,6 +260,32 @@ fn open_store<'a>(cli: &Cli, project: &'a Project) -> Result<Box<dyn Store + 'a>
     })
 }
 
+/// The part of `secrets envrc`'s block that loads .envrc.local
+/// (source_env_if_exists also watches it, so direnv reloads on changes).
+const LOCAL_BLOCK: &str = "
+# .envrc.local, kept out of git, holds settings for this machine, such as
+# OP_ACCOUNT (the 1Password account). `secrets local` prints a sample.
+source_env_if_exists .envrc.local
+
+";
+
+/// The sample .envrc.local `secrets local` prints. ACCOUNT is $OP_ACCOUNT.
+fn local(account: Option<String>) -> String {
+    let account = account
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "my.1password.com".into());
+    format!(
+        "# Settings for this machine, kept out of git. .envrc loads this file after\n\
+         # its own settings, so these override them. Made by `secrets local`.\n\
+         \n\
+         # The 1Password account op uses: a sign-in address, account UUID or user ID\n\
+         # (`op account list`). my.1password.com is the address of individual and\n\
+         # family accounts; a business account has its own, e.g. yourco.1password.com.\n\
+         export OP_ACCOUNT={}\n",
+        file::quote_value(&account)
+    )
+}
+
 /// The .envrc block `secrets envrc` prints.
 fn envrc(cli: &Cli, project: &Project, scope: Scope) -> Result<String> {
     let given = |v: &Option<String>| v.clone().filter(|v| !v.is_empty());
@@ -300,6 +334,7 @@ fn envrc(cli: &Cli, project: &Project, scope: Scope) -> Result<String> {
             out.push_str(&set("ONEPASSWORD_DOCUMENT", &doc));
         }
     }
+    out.push_str(LOCAL_BLOCK);
     match scope {
         Scope::Shell => {
             if !matches!(cli.method, Method::File) {
@@ -365,6 +400,11 @@ fn resolve(project: &Project, store: &dyn Store) -> Result<Vec<(String, String)>
 }
 
 fn run(cli: Cli) -> Result<()> {
+    // Needs no project: it may be printed anywhere
+    if let Cmd::Local = &cli.command {
+        print!("{}", local(std::env::var("OP_ACCOUNT").ok()));
+        return Ok(());
+    }
     let project = Project::find()?;
     if let Cmd::Describe { name } = &cli.command {
         print!("{}", project.example.comment(name));
@@ -508,7 +548,7 @@ fn run(cli: Cli) -> Result<()> {
             println!("{}", ui::pick(&project.example, &names, *new)?);
         }
 
-        Cmd::Describe { .. } | Cmd::Envrc { .. } => unreachable!("handled above"),
+        Cmd::Describe { .. } | Cmd::Envrc { .. } | Cmd::Local => unreachable!("handled above"),
     }
     Ok(())
 }

@@ -1,12 +1,14 @@
 //! Method 3: a 1Password document (a Secure Note item), one concealed field
 //! per setting, labelled with the setting's name. example.env explains each.
 
+use std::io::Write;
+
 use anyhow::Result;
 use serde_json::{Value, json};
 
 use crate::exit;
 use crate::settings::{Project, line_name};
-use crate::store::{Store, ValueSource, import_values, op, report_import};
+use crate::store::{Store, ValueSource, import_values, op, op_json, op_or_stderr, report_import};
 
 /// Marks documents this tool made; others are never changed. The
 /// op-doc-* scripts in env-secrets-compared use the same tag.
@@ -20,20 +22,8 @@ pub struct DocumentStore<'a> {
 
 impl DocumentStore<'_> {
     /// The item as JSON, values included.
-    fn item(&self, quiet: bool) -> Result<Value> {
-        let out = op(
-            &[
-                "item",
-                "get",
-                &self.document,
-                "--vault",
-                &self.vault,
-                "--format=json",
-            ],
-            None,
-            quiet,
-        )
-        .map_err(|_| {
+    fn item(&self) -> Result<Value> {
+        self.find_item(true)?.ok_or_else(|| {
             exit(
                 1,
                 format!(
@@ -41,8 +31,71 @@ impl DocumentStore<'_> {
                     self.label()
                 ),
             )
-        })?;
-        Ok(serde_json::from_slice(&out)?)
+        })
+    }
+
+    /// The item as JSON, or None if op can't get it, after showing op's
+    /// error message if SHOW_ERRORS. A missing vault is an error instead.
+    fn find_item(&self, show_errors: bool) -> Result<Option<Value>> {
+        let args = [
+            "item",
+            "get",
+            &self.document,
+            "--vault",
+            &self.vault,
+            "--format=json",
+        ];
+        match op_or_stderr(&args)? {
+            Ok(out) => Ok(Some(serde_json::from_slice(&out)?)),
+            Err(stderr) => {
+                if let Some(e) = self.missing_vault() {
+                    return Err(e);
+                }
+                if show_errors {
+                    std::io::stderr().write_all(&stderr)?;
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    /// An error saying the vault doesn't exist, and in which account, if
+    /// op lists the account's vaults and it isn't one of them. None when op
+    /// can't list them (1Password locked, op signed out...): the vault
+    /// isn't known to be the problem. Reads op's JSON, not its messages.
+    fn missing_vault(&self) -> Option<anyhow::Error> {
+        let vaults = op_json(&["vault", "list", "--format=json"], true).ok()?;
+        let exists = vaults.as_array()?.iter().any(|v| {
+            v["id"] == self.vault.as_str()
+                || v["name"]
+                    .as_str()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(&self.vault))
+        });
+        if exists {
+            return None;
+        }
+        let url = op_json(&["whoami", "--format=json"], true)
+            .ok()
+            .and_then(|w| w["url"].as_str().map(String::from))
+            .unwrap_or_default();
+        let host = url
+            .strip_prefix("https://")
+            .or_else(|| url.strip_prefix("http://"))
+            .unwrap_or(&url);
+        let host = host.strip_suffix('/').unwrap_or(host);
+        let account = if host.is_empty() {
+            "this 1Password account".to_string()
+        } else {
+            format!("1Password account {host}")
+        };
+        Some(exit(
+            1,
+            format!(
+                "\"{}\" isn't a vault in {account}.\n\
+                 Pass --vault with a vault from `op vault list`, or set OP_ACCOUNT (in .envrc.local) to use another account.",
+                self.vault
+            ),
+        ))
     }
 
     /// Save ITEM (JSON through stdin).
@@ -90,7 +143,7 @@ impl Store for DocumentStore<'_> {
     }
 
     fn stored(&self) -> Result<Vec<(String, String)>> {
-        let item = self.item(false)?;
+        let item = self.item()?;
         Ok(settings(&item)
             .filter_map(|f| {
                 Some((
@@ -102,7 +155,7 @@ impl Store for DocumentStore<'_> {
     }
 
     fn set(&self, name: &str, value: ValueSource) -> Result<()> {
-        let mut item = self.item(false)?;
+        let mut item = self.item()?;
         let value = value()?;
         put(&mut item, name, &value);
         self.save(&item)
@@ -110,7 +163,7 @@ impl Store for DocumentStore<'_> {
 
     fn import(&self, force: bool) -> Result<()> {
         let (values, overwrite) = import_values(self.project, force)?;
-        let Ok(mut item) = self.item(true) else {
+        let Some(mut item) = self.find_item(false)? else {
             let mut fields = vec![json!({
                 "id": "notesPlain", "type": "STRING", "purpose": "NOTES", "label": "notesPlain",
                 "value": "Project settings, one field per setting. example.env in the repo explains each one; the secrets tool manages them."
@@ -164,7 +217,7 @@ impl Store for DocumentStore<'_> {
     /// example.env, each setting the document has replaced by its op://
     /// reference. Vault and item by ID: names may contain spaces.
     fn refs(&self) -> Result<String> {
-        let item = self.item(false)?;
+        let item = self.item()?;
         let (vault, id) = (
             item["vault"]["id"].as_str().unwrap_or_default(),
             item["id"].as_str().unwrap_or_default(),
