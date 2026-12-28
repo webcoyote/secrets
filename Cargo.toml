@@ -1,6 +1,6 @@
 [package]
 name = "secrets"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "Manage a project's settings and secrets: a .env file inside .git, a 1Password Environment, or a 1Password document"
 license = "Apache-2.0"
