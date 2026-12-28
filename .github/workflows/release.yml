@@ -1,7 +1,8 @@
 name: Release
 
-# Push a tag like v0.1.0 to build binaries for Linux, macOS and Windows and
-# publish them as a GitHub release. The tag must match Cargo.toml's version.
+# Builds binaries for Linux, macOS and Windows for a tag like v0.1.0 and
+# publishes them as a GitHub release. The tag must match Cargo.toml's version.
+# CI's tag-version job tags each new version pushed to main and starts this.
 on:
   push:
     tags: ['v*']

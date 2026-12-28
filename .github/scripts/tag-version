@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Tag Cargo.toml's version on HEAD if it isn't tagged yet, and push the tag.
+# CI runs this after the tests pass on a push to main. Most pushes don't
+# change the version, so an existing tag is the normal case: exit 0 quietly.
+set -Eeuo pipefail
+trap 'echo >&2 "❌ [${BASH_SOURCE[0]}:$LINENO]: $BASH_COMMAND: exit $?"' ERR
+
+main() {
+    cd "$(git rev-parse --show-toplevel)"
+
+    local version
+    version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo >&2 "Bad Cargo.toml version: $version"; exit 1; }
+    local tag="v$version"
+
+    git rev-parse -q --verify "refs/tags/$tag" >/dev/null && exit 0
+
+    # The release checks these too, but by then the tag is pushed: check first
+    local f v
+    for f in bash/fsecrets bash/esecrets bash/dsecrets bash/secrets-lib.sh; do
+        v="$(sed -n 's/^\(SECRETS_LIB_\)\{0,1\}VERSION=//p' "$f")"
+        [[ "$v" == "$version" ]] || { echo >&2 "$f has VERSION=$v, not $version (Cargo.toml)"; exit 1; }
+    done
+
+    echo "Tagging $tag on $(git rev-parse --short HEAD)"
+    git config user.name "github-actions[bot]"
+    git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+    git tag -a "$tag" -m "Version $version"
+    git push origin "$tag"
+
+    # Tell the workflow, so it can start the release
+    [[ -z "${GITHUB_OUTPUT:-}" ]] || echo "tag=$tag" >> "$GITHUB_OUTPUT"
+}
+
+{ main "$@"; exit $?; }

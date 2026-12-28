@@ -58,3 +58,33 @@ jobs:
         run: scripts/setup
       - name: Test
         run: bash/tests/run-all
+
+  tag-version:
+    name: Tag version
+    needs: [test, bash]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # Starts the release workflow for a new tag (see below)
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Tag the version if it changed
+        id: tag
+        run: .github/scripts/tag-version
+
+      # A tag pushed with the workflow's own token doesn't trigger workflows
+      # that run on tag pushes, so start the release here. That saves keeping
+      # a personal access token only to push the tag.
+      - name: Start the release
+        if: steps.tag.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: gh workflow run release.yml --ref "$TAG" -f "tag=$TAG"
