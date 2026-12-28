@@ -56,8 +56,8 @@ those explanations wherever you choose or change a setting.
 
 Each [release](https://github.com/webcoyote/secrets/releases) has a
 prebuilt `secrets` for macOS, Linux and Windows (x86-64 and ARM64), and
-`fsecrets`, `esecrets` and `dsecrets`: the three methods as standalone bash
-scripts. With [Rust](https://rustup.rs) installed, you can also build it:
+`fsecrets`, `esecrets` and `dsecrets`: the three methods as bash scripts,
+which share `secrets-lib.sh`. With [Rust](https://rustup.rs) installed, you can also build it:
 
 ```bash
 cargo install --locked --git https://github.com/webcoyote/secrets

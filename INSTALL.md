@@ -100,12 +100,15 @@ cargo install --locked --git https://github.com/webcoyote/secrets
 ## Bash scripts
 
 Each release also has `fsecrets`, `esecrets` and `dsecrets`: the `file`,
-`environment` and `document` methods as standalone bash scripts, for macOS
-and Linux. Each one is a single file you can read before running, with no
-binary to trust or unquarantine. They take the same commands and options as
+`environment` and `document` methods as bash scripts, for macOS and Linux,
+and `secrets-lib.sh`, the code they share, which goes next to them. They are
+plain text you can read before running, with no binary to trust or
+unquarantine. They take the same commands and options as
 `secrets`, without `--method` (`fsecrets import`, `esecrets list`, and so
 on), and the tests check that they print the same output. The commands below
-install all three in `~/.local/bin`; leave out the ones you don't need.
+install all three in `~/.local/bin`; leave out the ones you don't need, but
+keep `secrets-lib.sh`, from the same release. A script finds it next to
+itself, even through a symbolic link.
 
 ```bash
 (
@@ -114,11 +117,12 @@ tag=$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/webcoyote/s
 tag=${tag##*/}
 url=https://github.com/webcoyote/secrets/releases/download/$tag
 cd "$(mktemp -d)"
-for f in fsecrets esecrets dsecrets SHA256SUMS; do curl -fsSLO "$url/$f"; done
+for f in fsecrets esecrets dsecrets secrets-lib.sh SHA256SUMS; do curl -fsSLO "$url/$f"; done
 if command -v sha256sum >/dev/null; then sha256sum -c --ignore-missing SHA256SUMS
 else shasum -a 256 -c --ignore-missing SHA256SUMS; fi
 mkdir -p ~/.local/bin
 install -m 755 fsecrets esecrets dsecrets ~/.local/bin/
+install -m 644 secrets-lib.sh ~/.local/bin/
 )
 fsecrets --version
 ```

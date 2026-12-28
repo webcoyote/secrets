@@ -46,8 +46,8 @@ jobs:
             echo "::error::Tag $TAG doesn't match Cargo.toml version $version"
             exit 1
           fi
-          for f in bash/fsecrets bash/esecrets bash/dsecrets; do
-            v=$(sed -n 's/^VERSION=//p' "$f")
+          for f in bash/fsecrets bash/esecrets bash/dsecrets bash/secrets-lib.sh; do
+            v=$(sed -n 's/^\(SECRETS_LIB_\)\{0,1\}VERSION=//p' "$f")
             if [[ "$v" != "$version" ]]; then
               echo "::error::$f has VERSION=$v, not $version (Cargo.toml)"
               exit 1
@@ -109,7 +109,7 @@ jobs:
 
       # Platform-independent, so released as they are, not in each archive
       - name: Add the bash scripts
-        run: cp bash/fsecrets bash/esecrets bash/dsecrets dist/
+        run: cp bash/fsecrets bash/esecrets bash/dsecrets bash/secrets-lib.sh dist/
 
       - name: Checksums
         working-directory: dist
