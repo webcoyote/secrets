@@ -1,0 +1,3 @@
+# Follow sourced files (tests/harness.sh) relative to the sourcing script, like shellcheck -x
+source-path=SCRIPTDIR
+external-sources=true

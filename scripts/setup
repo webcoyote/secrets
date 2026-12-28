@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Prepare this machine to work on the secrets tool: install Rust, build the
-# tool, and create or update this repo's sample .env from example.env. Safe to
-# run again.
+# Prepare this machine to work on the secrets tool: install Rust and the
+# bash scripts' tools, build the tool, and create or update this repo's sample
+# .env from example.env. Safe to run again.
 set -Eeuo pipefail
 trap 'echo >&2 "❌ [${BASH_SOURCE[0]}:$LINENO]: $BASH_COMMAND: exit $?"' ERR
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,9 +25,34 @@ install_rust() {
     cargo --version &>/dev/null || rustup default stable
 }
 
+# What the bash scripts and bash/tests/run-all need beyond git and perl:
+# jq, shellcheck, fzf, and a bash 4+ alongside macOS's 3.2 so the tests run
+# both. Homebrew, or apt-get on Linux. op (1Password CLI) is left to the user.
+install_bash_tools() {
+    local tool missing=()
+    for tool in jq shellcheck fzf; do
+        command -v "$tool" &>/dev/null || missing+=("$tool")
+    done
+    # shellcheck disable=SC2016 # expanded by the inner bash
+    [[ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" -ge 4 ]] || missing+=(bash)
+    [[ ${#missing[@]} -gt 0 ]] || return 0
+
+    if command -v brew &>/dev/null; then
+        brew install --quiet "${missing[@]}"
+    elif command -v apt-get &>/dev/null; then
+        local sudo=()
+        [[ $EUID -eq 0 ]] || sudo=(sudo)
+        "${sudo[@]+"${sudo[@]}"}" apt-get update -qq
+        "${sudo[@]+"${sudo[@]}"}" apt-get install -y -qq "${missing[@]}"
+    else
+        echo >&2 "⚠️  Install for the bash scripts and their tests: ${missing[*]}"
+    fi
+}
+
 main() {
     cd "$SCRIPT_DIR/.."
     install_rust
+    install_bash_tools
     "$SCRIPT_DIR/build"
     target/release/secrets --method file import
 }

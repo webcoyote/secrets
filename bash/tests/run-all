@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+trap 'echo >&2 "❌ [${BASH_SOURCE[0]}:$LINENO]: $BASH_COMMAND: exit $?"' ERR
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Run every test suite: dsecrets, esecrets and fsecrets against the secrets tool.
+
+main() {
+    local suite failed=""
+    shellcheck --version >/dev/null 2>&1 || { echo >&2 "shellcheck required"; exit 1; }
+    shellcheck -x "$SCRIPT_DIR/../dsecrets" "$SCRIPT_DIR/../esecrets" "$SCRIPT_DIR/../fsecrets" \
+        "$SCRIPT_DIR"/test-* "$SCRIPT_DIR/run-all" "$SCRIPT_DIR/fake-op" || failed="$failed shellcheck"
+    # Released with the binary, so they must carry its version
+    local version v
+    version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$SCRIPT_DIR/../../Cargo.toml" | head -n 1)"
+    for suite in dsecrets esecrets fsecrets; do
+        v="$(sed -n 's/^VERSION=//p' "$SCRIPT_DIR/../$suite")"
+        [[ "$v" == "$version" ]] || { echo >&2 "$suite: VERSION=$v, but Cargo.toml has $version"; failed="$failed version"; }
+    done
+    for suite in dsecrets esecrets fsecrets; do
+        "$SCRIPT_DIR/test-$suite" | grep -v '^pass ' || failed="$failed $suite"
+    done
+    [[ -z "$failed" ]] || { echo >&2 "❌ Failed:$failed"; exit 1; }
+}
+
+{ main "$@"; exit $?; }
