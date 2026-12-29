@@ -37,7 +37,7 @@
 #   store_envrc         print the method's lines of the envrc block
 #   store_refs          env --refs (only if HAS_REFS)
 
-SECRETS_LIB_VERSION=0.3.1
+SECRETS_LIB_VERSION=0.3.2
 PROG="${0##*/}"
 if [[ "${VERSION:-}" != "$SECRETS_LIB_VERSION" ]]; then
     echo >&2 "$PROG is version ${VERSION:-unknown}, but ${BASH_SOURCE[0]} is $SECRETS_LIB_VERSION: install both from the same release"

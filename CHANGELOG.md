@@ -3,7 +3,7 @@
 All notable changes to `secrets` and the bash scripts (`fsecrets`,
 `esecrets`, `dsecrets`).
 
-## [Unreleased]
+## [0.3.2] - 2026-12-28
 
 ### Changed
 
