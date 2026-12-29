@@ -1,7 +1,6 @@
 # Changelog
 
-All notable changes to `secrets` and the bash scripts (`fsecrets`,
-`esecrets`, `dsecrets`).
+All notable changes to `secrets`.
 
 ## [Unreleased]
 
