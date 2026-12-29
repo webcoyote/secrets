@@ -662,11 +662,12 @@ EOF
     if [[ $scope == shell ]]; then
         ! $ONEPASSWORD || echo "# After changes in the 1Password app, run \`direnv reload\`"
         cat <<EOF
-if has $PROG; then
-    eval "\$($PROG env --direnv)"
-else
+if ! has $PROG; then
     log_error "$PROG not found: install it to load this project's settings"
+    return 0
 fi
+
+eval "\$($PROG env --direnv)"
 EOF
     else
         # `run` reads fresh values every time: no watch_file, no reload
