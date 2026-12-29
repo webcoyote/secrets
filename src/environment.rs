@@ -4,7 +4,9 @@ use anyhow::{Context, Result};
 use serde_json::json;
 
 use crate::settings::Project;
-use crate::store::{Store, ValueSource, import_values, op, op_json, report_import};
+use crate::store::{
+    Store, ValueSource, import_values, op, op_json, report_extra_import, report_import,
+};
 
 pub struct EnvironmentStore<'a> {
     pub project: &'a Project,
@@ -70,14 +72,15 @@ impl Store for EnvironmentStore<'_> {
     }
 
     fn import(&self, force: bool) -> Result<()> {
-        let (values, overwrite) = import_values(self.project, force)?;
+        let import = import_values(self.project, force, self.allows_new_names())?;
+        let (values, overwrite) = (&import.values, &import.overwrite);
         if op(&["environment", "get", &self.environment], None, true).is_err() {
             op(&["environment", "create", &self.environment], None, false)?;
             println!("Created Environment {}", self.environment);
         }
         let have: Vec<String> = self.stored()?.into_iter().map(|(n, _)| n).collect();
         let (mut added, mut overwrote, mut kept) = (Vec::new(), Vec::new(), Vec::new());
-        for (name, value) in &values {
+        for (name, value) in values {
             if !have.contains(name) {
                 self.write("create", name, value)?;
                 added.push(name.clone());
@@ -89,6 +92,7 @@ impl Store for EnvironmentStore<'_> {
             }
         }
         report_import(&added, &overwrote, &kept, force);
+        report_extra_import(&import.extra, self.allows_new_names());
         Ok(())
     }
 

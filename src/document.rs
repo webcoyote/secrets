@@ -8,7 +8,10 @@ use serde_json::{Value, json};
 
 use crate::exit;
 use crate::settings::{Project, line_name};
-use crate::store::{Store, ValueSource, import_values, op, op_json, op_or_stderr, report_import};
+use crate::store::{
+    Store, ValueSource, import_values, op, op_json, op_or_stderr, report_extra_import,
+    report_import,
+};
 
 /// Marks documents this tool made; others are never changed. The
 /// op-doc-* scripts in env-secrets-compared use the same tag.
@@ -162,7 +165,8 @@ impl Store for DocumentStore<'_> {
     }
 
     fn import(&self, force: bool) -> Result<()> {
-        let (values, overwrite) = import_values(self.project, force)?;
+        let import = import_values(self.project, force, self.allows_new_names())?;
+        let (values, overwrite) = (&import.values, &import.overwrite);
         let Some(mut item) = self.find_item(false)? else {
             let mut fields = vec![json!({
                 "id": "notesPlain", "type": "STRING", "purpose": "NOTES", "label": "notesPlain",
@@ -177,6 +181,7 @@ impl Store for DocumentStore<'_> {
             )?;
             let names: Vec<&str> = values.iter().map(|(n, _)| n.as_str()).collect();
             println!("Created {}: {}", self.label(), names.join(" "));
+            report_extra_import(&import.extra, self.allows_new_names());
             return Ok(());
         };
 
@@ -196,7 +201,7 @@ impl Store for DocumentStore<'_> {
             .filter_map(|f| f["label"].as_str().map(String::from))
             .collect();
         let (mut added, mut overwrote, mut kept) = (Vec::new(), Vec::new(), Vec::new());
-        for (name, value) in &values {
+        for (name, value) in values {
             if !have.contains(name) {
                 put(&mut item, name, value);
                 added.push(name.clone());
@@ -211,6 +216,7 @@ impl Store for DocumentStore<'_> {
             self.save(&item)?;
         }
         report_import(&added, &overwrote, &kept, force);
+        report_extra_import(&import.extra, self.allows_new_names());
         Ok(())
     }
 

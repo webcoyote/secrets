@@ -91,7 +91,10 @@ the 1Password methods), and how to unlock 1Password with Touch ID.
 
    `import` takes values from an existing `.env` if there is one, otherwise
    from `example.env`'s defaults. Run it again after adding settings to
-   `example.env`: it adds the new ones and keeps existing values.
+   `example.env`: it adds the new ones and keeps existing values. It warns
+   about settings in `.env` that `example.env` doesn't list: `-m env` imports
+   them anyway, `-m doc` leaves them out until `example.env` lists them, and
+   `-m file` keeps them in `.env`.
 
 3. Have direnv load the settings:
 

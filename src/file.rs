@@ -12,7 +12,7 @@ use crate::settings::{
     Project, assigned_name, assigned_names, create_private_dir, private_options, set_private,
     sh_quote, source_values, symlink_file, write_private,
 };
-use crate::store::{Store, ValueSource};
+use crate::store::{Store, ValueSource, report_extra};
 
 pub struct FileStore<'a> {
     pub project: &'a Project,
@@ -175,6 +175,11 @@ impl Store for FileStore<'_> {
         if !empty.is_empty() {
             println!("⚠️  Fill in .env: {}", empty.join(" "));
         }
+        let extra: Vec<String> = assigned_names(&text)
+            .into_iter()
+            .filter(|n| !example.has(n))
+            .collect();
+        report_extra(&extra, ".env has", false);
         Ok(())
     }
 }
