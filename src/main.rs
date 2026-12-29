@@ -354,11 +354,12 @@ fn envrc(cli: &Cli, project: &Project, scope: Scope) -> Result<String> {
                 out.push_str("# After changes in the 1Password app, run `direnv reload`\n");
             }
             out.push_str(
-                "if has secrets; then\n\
-                 \x20   eval \"$(secrets env --direnv)\"\n\
-                 else\n\
+                "if ! has secrets; then\n\
                  \x20   log_error \"secrets not found: install it to load this project's settings\"\n\
-                 fi\n",
+                 \x20   return 0\n\
+                 fi\n\
+                 \n\
+                 eval \"$(secrets env --direnv)\"\n",
             );
         }
         // secrets run reads fresh values every time: no watch_file, no reload

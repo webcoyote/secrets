@@ -180,11 +180,12 @@ export ONEPASSWORD_DOCUMENT=myproject
 # OP_ACCOUNT (the 1Password account). `secrets local` prints a sample.
 source_env_if_exists .envrc.local
 
-if has secrets; then
-    eval "$(secrets env --direnv)"
-else
+if ! has secrets; then
     log_error "secrets not found: install it to load this project's settings"
+    return 0
 fi
+
+eval "$(secrets env --direnv)"
 ```
 
 `secrets env --direnv` first prints a `watch_file` line, so direnv reloads
