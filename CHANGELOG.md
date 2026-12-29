@@ -7,6 +7,16 @@ All notable changes to `secrets`.
 ### Added
 
 - Install with Homebrew: `brew install webcoyote/secrets/secrets`.
+- `SECRETS_LOCATION=home` stores the file method's settings in
+  `$XDG_STATE_HOME/secrets` (default `~/.local/state/secrets`) in place of
+  `.git/secrets_`, for when others can reach the repo (such as sandbox
+  users of a shared folder). One directory serves every repo: the file is
+  `<repo>-<hash>.env`, named for the main repo, so worktrees share it.
+  `git`, the default, keeps them in `.git/secrets_`. When the settings are
+  in the other location, commands stop and show how to move them.
+  `secrets local` shows it.
+- `secrets location` prints the file method's settings file path, or nothing
+  when there's none.
 
 ### Removed
 

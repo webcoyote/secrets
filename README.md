@@ -20,7 +20,7 @@ with one command whichever way you store them:
 
 | Method | Where the values live |
 |---|---|
-| `file` | `.git/secrets_/.env` (plain text, mode 600) |
+| `file` | `.git/secrets_/.env`, or a directory you choose (plain text, mode 600) |
 | `environment` (or `env`) | A 1Password Environment, one secret per setting |
 | `document` (or `doc`) | A 1Password document (Secure Note), one concealed field per setting |
 
@@ -120,9 +120,11 @@ hold several projects, each in its own directory with its own `example.env`
 and `.envrc`, and commands work from any directory below one.
 
 With the `file` method, each project's settings are stored apart, in
-`.git/secrets_/DIR/.env`. With the 1Password methods, give each project its
-own document or Environment: `secrets envrc` names it after the repo and the
-project's directory, such as `myrepo-web-api` for `web/api`.
+`.git/secrets_/DIR/.env` (or, with `SECRETS_LOCATION=home`,
+`~/.local/state/secrets/REPO-DIR-HASH.env`). With the
+1Password methods, give each project its own document or Environment:
+`secrets envrc` names it after the repo and the project's directory, such as
+`myrepo-web-api` for `web/api`.
 
 ## Commands
 
@@ -143,6 +145,7 @@ or `-v`/`$ONEPASSWORD_VAULT` and `-d`/`$ONEPASSWORD_DOCUMENT`.
 | `secrets pick [-n]` | Pick a setting and print its name |
 | `secrets describe NAME` | Print a setting's explanation |
 | `secrets envrc [-s SCOPE]` | Print a `.envrc` block that loads the settings into the shell, or with `-s command` only configures `secrets` for `secrets run` |
+| `secrets location` | Print the `file` method's settings file path, or nothing if there's none (or with a 1Password method) |
 | `secrets local` | Print a sample `.envrc.local`, for settings kept out of git such as `OP_ACCOUNT` |
 
 Without NAME, `get` and `set` show a picker. `set` accepts only settings in
@@ -166,12 +169,14 @@ or else `example.env`'s default. They also include stored settings that
 `secrets envrc` prints a block like this, with the method and names you give:
 
 ```bash
+# The command `secrets envrc` created this file. direnv uses this script to
+# load secrets into the shell environment. example.env describes each setting.
 export SECRETS_METHOD=document
 export ONEPASSWORD_VAULT=Private
 export ONEPASSWORD_DOCUMENT=myproject
 
-# .envrc.local, kept out of git, holds settings for this machine, such as
-# OP_ACCOUNT (the 1Password account). `secrets local` prints a sample.
+# .envrc.local contains personal settings for this computer, for example
+# SECRETS_LOCATION or OP_ACCOUNT. To create .envrc.local use `secrets local`.
 source_env_if_exists .envrc.local
 
 if ! has secrets; then
@@ -179,6 +184,9 @@ if ! has secrets; then
     return 0
 fi
 
+# Load the settings into this shell. direnv loads the settings again after
+# `secrets set` or `secrets import`. If you change a value in the 1Password
+# app, use `direnv reload`.
 eval "$(secrets env --direnv)"
 ```
 
@@ -193,12 +201,29 @@ cancel, direnv shows the error and loads no settings.
 
 ### Settings for this machine
 
-The block loads `.envrc.local`, if there is one, after its own settings, so
-it can override them. It's for settings that belong to you rather than the
+The block loads `.envrc.local`, if there is one, after it sets the method
+and 1Password names and before it loads the settings, so it can override
+them. It's for settings that belong to you rather than the
 project. `secrets local` prints a sample:
 
 ```bash
+# The command `secrets local` created this file. It contains personal settings
+# for this computer which override .envrc. Do not store this file in git.
+
+# OP_ACCOUNT is the 1Password account that `op` uses. Set it if you sign in to
+# more than one account. The value is a sign-in address, an account UUID or
+# a user ID. To show these values, use `op account list`. Individual and
+# family accounts use my.1password.com. A business account has a different
+# address, for example yourco.1password.com.
 export OP_ACCOUNT=my.1password.com
+
+# SECRETS_LOCATION selects where the file method keeps the settings:
+#   git    in the .git directory of the repo (default)
+#   home   in $XDG_STATE_HOME/secrets (default: ~/.local/state/secrets).
+# If you change SECRETS_LOCATION, the secrets tool does not move the
+# settings. Until you move the settings, secrets commands stop and show the
+# mv command that moves them.
+# export SECRETS_LOCATION=home
 ```
 
 `OP_ACCOUNT` tells `op` which 1Password account to use. You need it when you
@@ -211,6 +236,11 @@ sign-in address (`my.1password.com` for individual and family accounts,
 address shows where you work, so keep `.envrc.local` out of git (`.env*` in
 `.gitignore` covers it). `secrets local` uses `$OP_ACCOUNT` if it's set.
 direnv reloads when `.envrc.local` changes.
+
+`SECRETS_LOCATION=home` moves the `file` method's settings out of `.git`
+(see [Storing the file elsewhere](#storing-the-file-elsewhere)). Where you
+keep secrets is your choice, not the project's, so it belongs here (or in
+your shell profile, for every repo).
 
 | | `.envrc` (direnv) | `secrets run -- COMMAND` |
 |---|---|---|
@@ -231,15 +261,20 @@ It sets the same method and 1Password names, so `secrets run`, `set` and
 `list` work in the directory without flags, but loads no settings:
 
 ```bash
+# The command `secrets envrc --scope command` created this file. direnv uses
+# this script to configure the secrets tool, but does not load secrets into
+# the shell environment. example.env describes each setting.
 export SECRETS_METHOD=document
 export ONEPASSWORD_VAULT=Private
 export ONEPASSWORD_DOCUMENT=myproject
 
-# .envrc.local, kept out of git, holds settings for this machine, such as
-# OP_ACCOUNT (the 1Password account). `secrets local` prints a sample.
+# .envrc.local contains personal settings for this computer, for example
+# SECRETS_LOCATION or OP_ACCOUNT. To create .envrc.local use `secrets local`.
 source_env_if_exists .envrc.local
 
-# Settings are NOT loaded into this shell. Give them to one command at a time:
+# This file does not load the settings into this shell. Programs that you
+# start from this shell cannot read the settings. Examples are editors,
+# install scripts and AI agents. To give the settings to one command, use:
 #   secrets run -- COMMAND ARGS...
 if ! has secrets; then
     log_error "secrets not found: install it to run commands with this project's settings"
@@ -268,6 +303,49 @@ worktree shares it: a new worktree needs no `import`.
 into place, never overwritten; if both exist and differ, it stops and asks
 you to merge them. `set` refuses to replace a quoted value that spans
 several lines. Edit `.git/secrets_/.env` in any editor too.
+
+#### Storing the file elsewhere
+
+`.git/secrets_/.env` lives wherever the repo does. When others can reach
+the repo, such as sandboxed users of a shared folder, keep the settings in
+your home directory instead with `$SECRETS_LOCATION`:
+
+| `SECRETS_LOCATION` | Settings file |
+|---|---|
+| `git` (default; also unset or empty) | `.git/secrets_/.env` |
+| `home` | `$XDG_STATE_HOME/secrets/REPO-HASH.env`, or `~/.local/state/secrets/REPO-HASH.env` when `XDG_STATE_HOME` isn't set |
+
+Where you keep secrets is your choice, not the project's, so set it outside
+the committed `.envrc`:
+
+| For | Set |
+|---|---|
+| Every repo on this machine | `export SECRETS_LOCATION=home` in your shell profile |
+| One repo | The same line in its `.envrc.local` |
+| Every repo but one | `home` in your shell profile, `export SECRETS_LOCATION=git` in that repo's `.envrc.local` |
+| One command | `SECRETS_LOCATION=home secrets run -- COMMAND` |
+
+The state directory is per machine: unlike `~/.config`, it isn't usually
+synced or kept in a dotfiles repo. To use another directory, such as an
+encrypted volume, set `XDG_STATE_HOME`.
+
+One directory serves every repo: each settings file is named for its repo,
+as `REPO-HASH.env`, where `REPO` is the repo's directory name and `HASH` is
+the first 32 hex digits of the SHA-256 of its path. A project in
+subdirectory `DIR` gets `REPO-DIR-HASH.env`, hashing the project's path.
+Worktrees share the main repo's file. Next to each is `REPO-HASH.changed`
+(which direnv watches). The script below prints the file's name:
+
+```bash
+repo="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+echo "$(basename "$repo")-$(printf '%s' "$repo" | shasum -a 256 | cut -c1-32).env"
+```
+
+`import` creates the directory (mode 700). Changing `SECRETS_LOCATION`
+doesn't move existing settings: while the settings file is in the other
+location and not the chosen one, every command stops and prints the `mv`
+command that moves it. Moving or renaming the repo changes the file's
+name; move the file yourself, or run `import` again.
 
 Nothing makes `./.env`. Since other tools (editors, dotenv loaders, Docker
 Compose) would read a `./.env` in place of the settings file, every command

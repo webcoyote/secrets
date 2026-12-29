@@ -12,7 +12,7 @@ default. The values live in one of three places, chosen by `-m` or
 
 | Method | Values live in |
 |---|---|
-| `file` (default) | `.git/secrets_/.env` |
+| `file` (default) | `.git/secrets_/.env`, or `~/.local/state/secrets/<repo>-<hash>.env` (`$XDG_STATE_HOME/secrets`) with `SECRETS_LOCATION=home` |
 | `environment` / `env` | 1Password Environment `$ONEPASSWORD_ENVIRONMENT` |
 | `document` / `doc` | 1Password Secure Note `$ONEPASSWORD_DOCUMENT` in vault `$ONEPASSWORD_VAULT` |
 
@@ -27,11 +27,13 @@ logged: your transcript, command arguments (visible in `ps`), files or commit
 messages.
 
 - Don't run `secrets get NAME -r`, `secrets env` or `op ... --reveal`; don't
-  `cat`, `grep` or `source` `.git/secrets_/.env` or `.env`; don't print the
-  environment (`env`, `printenv`, `echo $TOKEN`).
+  `cat`, `grep` or `source` `.git/secrets_/.env`,
+  `~/.local/state/secrets/*.env` (or `$XDG_STATE_HOME/secrets/*.env`) or
+  `.env`; don't print the environment (`env`, `printenv`, `echo $TOKEN`).
 - Safe, value-free commands: `secrets list`, `secrets get NAME` (explanation
   and set/empty/missing only), `secrets describe NAME`,
-  `secrets -m doc env --refs` (`op://` references), `secrets envrc`,
+  `secrets -m doc env --refs` (`op://` references), `secrets location` (the
+  settings file's path, not its contents), `secrets envrc`,
   `secrets local`.
 - To check whether a setting has a value, use `secrets list` or
   `secrets get NAME`, not its value.
@@ -139,4 +141,5 @@ editing `.git/secrets_/.env`, reload by themselves.
 | `Both .env and .git/secrets_/.env exist and differ` | Ask the user to merge them; don't read either |
 | `.env is a plain file: run secrets import ...` | `secrets import` (moves it into `.git/secrets_/`) |
 | `.env isn't .../.git/secrets_/.env: delete it` | Ask the user before deleting `./.env`; don't read it |
+| `This project's settings are in ..., but SECRETS_LOCATION=... keeps them in ...` | Ask the user whether to move the file (the message gives the `mv` command) or change `SECRETS_LOCATION`; don't read the file |
 | `Not printing secret values to the terminal` | Use `secrets run -- COMMAND` or `secrets list` instead |

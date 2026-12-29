@@ -2,7 +2,9 @@
 //! mode 600), read and written there directly. `git clean -fxd` can't
 //! delete it, every worktree shares it, and git can't commit it. Nothing
 //! makes ./.env; a plain one (which other tools would read in its place) is
-//! refused until `import` moves it into place.
+//! refused until `import` moves it into place. SECRETS_LOCATION=home
+//! keeps it in ~/.local/state/secrets in place of <git common
+//! dir>/secrets_ (see Project::store_paths_in).
 
 use std::fs;
 use std::path::PathBuf;
@@ -11,8 +13,8 @@ use anyhow::{Context, Result};
 
 use crate::exit;
 use crate::settings::{
-    Project, assigned_name, assigned_names, create_private_dir, private_options, set_private,
-    sh_quote, source_values, write_private,
+    Location, Project, assigned_name, assigned_names, create_private_dir, private_options,
+    set_private, sh_quote, source_values, write_private,
 };
 use crate::store::{Store, ValueSource, report_extra};
 
@@ -21,18 +23,54 @@ pub struct FileStore<'a> {
 }
 
 impl FileStore<'_> {
-    /// <git common dir>/secrets_/<project dir in the repo>, created if needed.
-    fn secrets_dir(&self) -> Result<PathBuf> {
-        let dir = self.project.secrets_dir()?;
-        create_private_dir(&dir)?;
-        Ok(fs::canonicalize(dir)?)
+    /// The settings file (see Project::store_paths), its directory created
+    /// if needed, with that directory's symbolic links resolved.
+    fn created_env_file(&self) -> Result<PathBuf> {
+        let paths = self.project.store_paths()?;
+        create_private_dir(&paths.dir)?;
+        let name = paths.env_file.file_name().context("no file name")?;
+        Ok(fs::canonicalize(&paths.dir)?.join(name))
     }
 
-    /// The settings file, <git common dir>/secrets_/<project dir>/.env.
+    /// Refuses when there's no settings file in the location
+    /// $SECRETS_LOCATION chooses but there is one in the other: changing the
+    /// location doesn't move settings, and starting over empty would hide
+    /// them.
+    fn check_left_behind(&self) -> Result<()> {
+        let location = Location::from_env()?;
+        let here = self.project.store_paths_in(location)?.env_file;
+        if here.exists() {
+            return Ok(());
+        }
+        let other = location.other();
+        let there = self.project.store_paths_in(other)?.env_file;
+        if !there.is_file() {
+            return Ok(());
+        }
+        let dir = here.parent().context("no parent directory")?;
+        Err(exit(
+            1,
+            format!(
+                "This project's settings are in {}, but SECRETS_LOCATION={} keeps them in {}.\n\
+                 Move them there:\n  mkdir -m 700 -p {} && mv {} {}\n\
+                 or set SECRETS_LOCATION={} to keep them where they are.",
+                there.display(),
+                location.name(),
+                here.display(),
+                sh_quote(&dir.to_string_lossy()),
+                sh_quote(&there.to_string_lossy()),
+                sh_quote(&here.to_string_lossy()),
+                other.name(),
+            ),
+        ))
+    }
+
+    /// The settings file (see Project::store_paths).
     /// Refuses when ./.env is anything but a link to it: other tools would
     /// read ./.env in its place.
     fn env_file(&self) -> Result<PathBuf> {
-        let env_file = self.project.secrets_dir()?.join(".env");
+        self.check_left_behind()?;
+        let env_file = self.project.store_paths()?.env_file;
         let dotenv = self.project.dotenv();
         let Ok(meta) = fs::symlink_metadata(&dotenv) else {
             return Ok(env_file);
@@ -72,8 +110,8 @@ impl Store for FileStore<'_> {
 
     fn watch_files(&self) -> Vec<PathBuf> {
         self.project
-            .secrets_dir()
-            .map(|d| vec![d.join(".env")])
+            .store_paths()
+            .map(|p| vec![p.env_file])
             .unwrap_or_default()
     }
 
@@ -140,9 +178,10 @@ impl Store for FileStore<'_> {
                 "--force is for the 1Password methods: edit .env directly",
             ));
         }
+        self.check_left_behind()?;
         let example = &self.project.example;
         let dotenv = self.project.dotenv();
-        let env_file = self.secrets_dir()?.join(".env");
+        let env_file = self.created_env_file()?;
 
         // A plain ./.env made by hand is moved into place, never overwritten
         if let Ok(meta) = fs::symlink_metadata(&dotenv)
