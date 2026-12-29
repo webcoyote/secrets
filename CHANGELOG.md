@@ -3,6 +3,17 @@
 All notable changes to `secrets` and the bash scripts (`fsecrets`,
 `esecrets`, `dsecrets`).
 
+## [Unreleased]
+
+### Changed
+
+- The file method reads and writes `.git/secrets_/.env` directly, and no
+  longer makes `./.env` a link to it. A new worktree uses the shared
+  settings without `import`. While `./.env` exists and isn't a link to the
+  settings file, every command refuses (other tools would read it instead):
+  `import` moves a plain `./.env` into place as before; anything else must
+  be deleted. Existing links keep working.
+
 ## [0.3.2] - 2026-12-28
 
 ### Changed

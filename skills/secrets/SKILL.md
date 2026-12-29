@@ -12,7 +12,7 @@ default. The values live in one of three places, chosen by `-m` or
 
 | Method | Values live in |
 |---|---|
-| `file` (default) | `.env`, a link to `.git/secrets_/.env` |
+| `file` (default) | `.git/secrets_/.env` |
 | `environment` / `env` | 1Password Environment `$ONEPASSWORD_ENVIRONMENT` |
 | `document` / `doc` | 1Password Secure Note `$ONEPASSWORD_DOCUMENT` in vault `$ONEPASSWORD_VAULT` |
 
@@ -27,7 +27,7 @@ logged: your transcript, command arguments (visible in `ps`), files or commit
 messages.
 
 - Don't run `secrets get NAME -r`, `secrets env` or `op ... --reveal`; don't
-  `cat`, `grep` or `source` `.env` or `.git/secrets_/.env`; don't print the
+  `cat`, `grep` or `source` `.git/secrets_/.env` or `.env`; don't print the
   environment (`env`, `printenv`, `echo $TOKEN`).
 - Safe, value-free commands: `secrets list`, `secrets get NAME` (explanation
   and set/empty/missing only), `secrets describe NAME`,
@@ -99,7 +99,7 @@ it out of your replies, and prefer commands that don't print settings.
 
 After a value changes in the 1Password app, the user must run
 `direnv reload`; changes made with `secrets set` or `secrets import`, or by
-editing `.env`, reload by themselves.
+editing `.git/secrets_/.env`, reload by themselves.
 
 ## Setting up a project
 
@@ -137,4 +137,6 @@ editing `.env`, reload by themselves.
 | `NAME isn't in example.env` | Add it to `example.env`, with a comment, first |
 | `ONEPASSWORD_VAULT not set` | Pass `-v VAULT`, or set it in `.envrc` (`secrets envrc` prints the block) |
 | `Both .env and .git/secrets_/.env exist and differ` | Ask the user to merge them; don't read either |
+| `.env is a plain file: run secrets import ...` | `secrets import` (moves it into `.git/secrets_/`) |
+| `.env isn't .../.git/secrets_/.env: delete it` | Ask the user before deleting `./.env`; don't read it |
 | `Not printing secret values to the terminal` | Use `secrets run -- COMMAND` or `secrets list` instead |

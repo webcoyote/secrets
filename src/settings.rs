@@ -354,15 +354,6 @@ pub fn set_private(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Make LINK a symbolic link to TARGET. (On Windows that takes Developer
-/// Mode or administrator rights.)
-pub fn symlink_file(target: &Path, link: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    return std::os::unix::fs::symlink(target, link);
-    #[cfg(windows)]
-    return std::os::windows::fs::symlink_file(target, link);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

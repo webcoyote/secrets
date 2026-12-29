@@ -1,7 +1,7 @@
 //! secrets: manage a project's settings and secrets with one of three
 //! methods (see README.md), chosen by --method or $SECRETS_METHOD:
 //!
-//!   file         .env, a link to .git/secrets_/.env (plain text, mode 600)
+//!   file         .git/secrets_/.env (plain text, mode 600)
 //!   environment  a 1Password Environment, one secret per setting
 //!   document     a 1Password document, one concealed field per setting
 //!
@@ -77,7 +77,7 @@ struct Cli {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Method {
-    /// .env, a link to .git/secrets_/.env
+    /// .git/secrets_/.env, a plain file inside .git
     File,
     /// 1Password Environment $ONEPASSWORD_ENVIRONMENT
     #[value(alias = "env")]
@@ -93,8 +93,8 @@ enum Cmd {
     #[command(
         visible_alias = "setup",
         after_help = "\
-file: create .git/secrets_/.env from example.env (mode 600) and link .env to it;
-  a plain .env is moved there, never overwritten. Lists settings still empty.
+file: create .git/secrets_/.env from example.env (mode 600); a plain .env is
+  moved there, never overwritten. Lists settings still empty.
 environment, document: copy each setting to 1Password, from .env if there is
   one, else example.env's defaults. Settings already there are kept."
     )]
@@ -322,9 +322,7 @@ fn envrc(cli: &Cli, project: &Project, scope: Scope) -> Result<String> {
                 .chain([".env".to_string()])
                 .collect::<Vec<_>>()
                 .join("/");
-            out.push_str(&format!(
-                "# Stored in .env, a link to {store} (secrets import makes it)\n"
-            ));
+            out.push_str(&format!("# Stored in {store} (secrets import makes it)\n"));
             out.push_str(&set("SECRETS_METHOD", "file"));
         }
         Method::Environment => {
