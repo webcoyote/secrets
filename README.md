@@ -54,18 +54,19 @@ those explanations wherever you choose or change a setting.
 
 ## Install
 
-Each [release](https://github.com/webcoyote/secrets/releases) has a
-prebuilt `secrets` for macOS, Linux and Windows (x86-64 and ARM64), and
-`fsecrets`, `esecrets` and `dsecrets`: the three methods as bash scripts,
-which share `secrets-lib.sh`. With [Rust](https://rustup.rs) installed, you can also build it:
+On macOS or Linux, with [Homebrew](https://brew.sh):
+
+```bash
+brew install webcoyote/secrets/secrets
+```
+
+With [Rust](https://rustup.rs) installed, you can also build it:
 
 ```bash
 cargo install --locked --git https://github.com/webcoyote/secrets
 ```
 
-[INSTALL.md](INSTALL.md) has commands to download, check and install each
-one, the other tools `secrets` uses (bash, git, and the 1Password CLI for
-the 1Password methods), and how to unlock 1Password with Touch ID.
+[INSTALL.md](INSTALL.md) includes other ways to install.
 
 ## Set up a project
 

@@ -1,10 +1,26 @@
 # Installing secrets
 
+- [Homebrew](#homebrew), on macOS and Linux
 - [macOS](#macos), [Linux](#linux) and [Windows](#windows): a prebuilt `secrets`
 - [From source](#from-source), with Rust
 - [Bash scripts](#bash-scripts): `fsecrets`, `esecrets` and `dsecrets`, one method each, with nothing to build
 - [What else you need](#what-else-you-need)
 - [Unlocking 1Password with Touch ID](#unlocking-1password-with-touch-id)
+
+## Homebrew
+
+On macOS and Linux, with [Homebrew](https://brew.sh):
+
+```bash
+brew install webcoyote/secrets/secrets
+secrets --version
+```
+
+Upgrade with `brew upgrade secrets`. Homebrew doesn't quarantine what it
+installs, so macOS runs the binary without complaint. The 1Password methods
+also need the 1Password CLI: `brew install --cask 1password-cli`.
+
+## Prebuilt downloads
 
 Each [release](https://github.com/webcoyote/secrets/releases) has a
 prebuilt `secrets` for macOS, Linux and Windows (x86-64 and ARM64), and a
