@@ -128,14 +128,25 @@ pub fn report_import(added: &[String], overwrote: &[String], kept: &[String], fo
 /// Settings with their values, in order.
 pub type Values = Vec<(String, String)>;
 
-/// The values `import` copies to 1Password: example.env's defaults, then
-/// .env's values when there is one. Also the names `--force` may overwrite:
-/// those .env assigns, never ones that only have a default.
+/// What `import` copies to 1Password: example.env's settings, with their
+/// defaults, then .env's values when there is one. With EXTRA, also the
+/// settings .env assigns that example.env doesn't list, after the others.
+pub struct Import {
+    /// Settings with their values, in order.
+    pub values: Values,
+    /// Names `--force` may overwrite: those .env assigns, never ones that
+    /// only have a default.
+    pub overwrite: Vec<String>,
+    /// Names .env assigns that example.env doesn't list.
+    pub extra: Vec<String>,
+}
+
 pub fn import_values(
     project: &crate::settings::Project,
     force: bool,
-) -> Result<(Values, Vec<String>)> {
-    let names = project.example.names();
+    extra: bool,
+) -> Result<Import> {
+    let mut names = project.example.names();
     if names.is_empty() {
         return Err(exit(
             1,
@@ -143,21 +154,28 @@ pub fn import_values(
         ));
     }
     let dotenv = project.dotenv();
-    let (mut values, overwrite) = if dotenv.exists() {
+    let (mut values, overwrite, extras) = if dotenv.exists() {
         let text = std::fs::read_to_string(&dotenv)?;
-        let overwrite = if force {
-            crate::settings::assigned_names(&text)
-        } else {
-            Vec::new()
-        };
+        let assigned = crate::settings::assigned_names(&text);
+        let extras: Vec<String> = assigned
+            .iter()
+            .filter(|n| !project.example.has(n))
+            .cloned()
+            .collect();
+        if extra {
+            names.extend(extras.iter().cloned());
+        }
+        let overwrite = if force { assigned } else { Vec::new() };
         (
             crate::settings::source_values(&[&project.example.path, &dotenv], &names)?,
             overwrite,
+            extras,
         )
     } else {
         eprintln!("No .env: using the defaults in example.env");
         (
             crate::settings::source_values(&[&project.example.path], &names)?,
+            Vec::new(),
             Vec::new(),
         )
     };
@@ -168,5 +186,46 @@ pub fn import_values(
             (n, v)
         })
         .collect();
-    Ok((values, overwrite))
+    Ok(Import {
+        values,
+        overwrite,
+        extra: extras,
+    })
+}
+
+/// Warn about EXTRA, the settings .env has that example.env doesn't list.
+/// WHAT says what `import` did with them; RERUN, that it must run again
+/// once example.env lists them.
+pub fn report_extra(extra: &[String], what: &str, rerun: bool) {
+    if extra.is_empty() {
+        return;
+    }
+    let names = extra.join(" ");
+    let names = if use_color() {
+        format!("\x1b[33m{names}\x1b[0m")
+    } else {
+        names
+    };
+    println!("⚠️  {what} settings that example.env doesn't list: {names}");
+    println!(
+        "   Add each one to example.env, with a comment saying what it's for.{}",
+        if rerun { " Then import again." } else { "" }
+    );
+}
+
+/// Whether to color output: stdout is a terminal and NO_COLOR is unset
+/// (https://no-color.org).
+fn use_color() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
+}
+
+/// report_extra for the 1Password methods: IMPORTED says whether `import`
+/// copied the settings anyway.
+pub fn report_extra_import(extra: &[String], imported: bool) {
+    if imported {
+        report_extra(extra, "Imported", false);
+    } else {
+        report_extra(extra, "Skipped", true);
+    }
 }

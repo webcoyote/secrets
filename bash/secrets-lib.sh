@@ -473,21 +473,45 @@ load_json_settings() {
     done < <(printf '%s' "$json" | "$JQ" -j '.[] | "\(.name)\u0000\(.value)\u0000"')
 }
 
-# The values import copies to 1Password, for example.env's settings: .env's
-# if there is one, else example.env's defaults. Sets SV_NAMES/SV_VALUES, and
-# OVERWRITE: with FORCE, the names .env assigns (newline-separated).
+# The values import copies to 1Password, for example.env's settings and,
+# with EXTRA (true/false), the ones .env assigns that example.env doesn't
+# list: .env's if there is one, else example.env's defaults. Sets
+# SV_NAMES/SV_VALUES; OVERWRITE: with FORCE, the names .env assigns; and
+# EXTRA: the names .env assigns that example.env doesn't list (both
+# newline-separated).
 import_values() {
-    local force="$1" names
+    local force="$1" extra="$2" names assigned n
     names="$(example_names)"
     [[ -n "$names" ]] || die 1 "No settings in $EXAMPLE"
     OVERWRITE=""
+    EXTRA=""
     if [[ -e "$TOP/.env" ]]; then
-        if $force; then OVERWRITE="$(assigned_names "$TOP/.env")"; fi
+        assigned="$(assigned_names "$TOP/.env")"
+        if $force; then OVERWRITE="$assigned"; fi
+        while IFS= read -r n; do
+            [[ -n "$n" ]] || continue
+            grep -qxF -- "$n" <<<"$names" || EXTRA="$EXTRA${EXTRA:+$'\n'}$n"
+        done <<<"$assigned"
+        if $extra && [[ -n "$EXTRA" ]]; then names="$names"$'\n'"$EXTRA"; fi
         source_values "$names" "$EXAMPLE" "$TOP/.env"
     else
         echo >&2 "No .env: using the defaults in example.env"
         source_values "$names" "$EXAMPLE"
     fi
+}
+
+# Warn about EXTRA, the settings .env has that example.env doesn't list
+# (newline-separated). WHAT says what import did with them; RERUN
+# (true/false), that it must run again once example.env lists them.
+report_extra() {
+    local what="$1" rerun="$2" then="" names
+    [[ -n "$EXTRA" ]] || return 0
+    if $rerun; then then=" Then import again."; fi
+    names="${EXTRA//$'\n'/ }"
+    # Yellow, on a terminal unless NO_COLOR is set (https://no-color.org)
+    if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then names=$'\e[33m'"$names"$'\e[0m'; fi
+    echo "⚠️  $what settings that example.env doesn't list: $names"
+    echo "   Add each one to example.env, with a comment saying what it's for.$then"
 }
 
 # SV_NAMES/SV_VALUES as a JSON object.

@@ -3,6 +3,16 @@
 All notable changes to `secrets` and the bash scripts (`fsecrets`,
 `esecrets`, `dsecrets`).
 
+## [Unreleased]
+
+### Changed
+
+- `import` warns about settings in `.env` that `example.env` doesn't list,
+  instead of silently ignoring them. The environment method imports them
+  anyway, since `set` accepts new names there; the document method leaves
+  them out, since every setting it stores must be listed in `example.env`;
+  the file method keeps them in `.env`.
+
 ## [0.3.1] - 2026-12-28
 
 ### Fixed
