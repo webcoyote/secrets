@@ -9,6 +9,11 @@ All notable changes to `secrets` and the bash scripts (`fsecrets`,
 
 - Install with Homebrew: `brew install webcoyote/secrets/secrets`.
 
+### Removed
+
+- The bash scripts `fsecrets`, `esecrets` and `dsecrets` (and
+  `secrets-lib.sh`): releases no longer include them. Use `secrets`.
+
 ### Changed
 
 - The file method reads and writes `.git/secrets_/.env` directly, and no

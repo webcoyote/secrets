@@ -34,12 +34,6 @@ those explanations wherever you choose or change a setting.
 > it compares the three methods (security, offline use, sharing, editing) and
 > does the same with short shell scripts and no build step.
 
-> [!NOTE]
-> Some folks may prefer not to run a binary application to manage their
-> secrets. This repo also contains bash scripts (bash 3.2+) that implement
-> the same behavior: `fsecrets` (file), `esecrets` (environment) and
-> `dsecrets` (document).
-
 ## Contents
 
 - [Install](#install)
