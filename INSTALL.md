@@ -85,9 +85,7 @@ if (($path -split ';') -notcontains $dir) {
 
 Open a new terminal so it sees the new `PATH`. `secrets` needs `bash` on
 the `PATH`: install [Git for Windows](https://gitforwindows.org), which
-includes it. The `file` method makes `.env` a symbolic link, which Windows
-allows only with **Developer Mode** turned on (Settings → System → For
-developers) or as an administrator.
+includes it.
 
 ## From source
 

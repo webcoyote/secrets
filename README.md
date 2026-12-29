@@ -20,7 +20,7 @@ with one command whichever way you store them:
 
 | Method | Where the values live |
 |---|---|
-| `file` | `.env`, a link to `.git/secrets_/.env` (plain text, mode 600) |
+| `file` | `.git/secrets_/.env` (plain text, mode 600) |
 | `environment` (or `env`) | A 1Password Environment, one secret per setting |
 | `document` (or `doc`) | A 1Password document (Secure Note), one concealed field per setting |
 
@@ -121,8 +121,8 @@ the 1Password methods), and how to unlock 1Password with Touch ID.
 
 A project is the directory with `example.env`: `secrets` uses the nearest
 one from the current directory up to the top of the git repo. So a repo can
-hold several projects, each in its own directory with its own `example.env`,
-`.env` and `.envrc`, and commands work from any directory below one.
+hold several projects, each in its own directory with its own `example.env`
+and `.envrc`, and commands work from any directory below one.
 
 With the `file` method, each project's settings are stored apart, in
 `.git/secrets_/DIR/.env`. With the 1Password methods, give each project its
@@ -187,7 +187,7 @@ fi
 ```
 
 `secrets env --direnv` first prints a `watch_file` line, so direnv reloads
-when `example.env` or `.env` changes, or when `secrets set` or
+when `example.env` or the `file` method's settings file changes, or when `secrets set` or
 `secrets import` changes a setting (they rewrite `.git/secrets_/changed`,
 which holds no secrets: 1Password has no file to watch). After changes in
 the 1Password app, run `direnv reload`. The `watch_file` line comes before
@@ -219,7 +219,7 @@ direnv reloads when `.envrc.local` changes.
 | | `.envrc` (direnv) | `secrets run -- COMMAND` |
 |---|---|---|
 | **Who can see the secrets** | Every program started from that shell | Only that command and its children |
-| **Picks up changed values** | Automatically for `.env` and `secrets set`; otherwise after `direnv reload` | Every run |
+| **Picks up changed values** | Automatically for `.git/secrets_/.env` and `secrets set`; otherwise after `direnv reload` | Every run |
 | **Best for** | Many commands, mostly your own scripts | One or two programs, such as a dev server |
 
 ### Keeping secrets out of the shell
@@ -261,18 +261,22 @@ section.
 
 ### file
 
-The real file is `.git/secrets_/.env` (in a worktree, under the common git
-directory), or `.git/secrets_/DIR/.env` for a project in subdirectory `DIR`,
-and `./.env` is a relative link to it. Because it's inside
-`.git`, `git clean -fxd` can't delete it, every worktree shares it, and git
-can't commit it.
+The settings file is `.git/secrets_/.env` (in a worktree, under the common
+git directory), or `.git/secrets_/DIR/.env` for a project in subdirectory
+`DIR`. `secrets` reads and writes it there directly. Because it's inside
+`.git`, `git clean -fxd` can't delete it, git can't commit it, and every
+worktree shares it: a new worktree needs no `import`.
 
-`import` creates it from `example.env` (mode 600), links `./.env` to it,
-appends settings new to `example.env`, and lists the ones still empty. A
-plain `./.env` is moved into place, never overwritten; if both exist and
-differ, it stops and asks you to merge them. `set` edits the real file, not
-the link, and refuses to replace a quoted value that spans several lines.
-Edit `.env` in any editor too.
+`import` creates it from `example.env` (mode 600), appends settings new to
+`example.env`, and lists the ones still empty. A plain `./.env` is moved
+into place, never overwritten; if both exist and differ, it stops and asks
+you to merge them. `set` refuses to replace a quoted value that spans
+several lines. Edit `.git/secrets_/.env` in any editor too.
+
+Nothing makes `./.env`. Since other tools (editors, dotenv loaders, Docker
+Compose) would read a `./.env` in place of the settings file, every command
+refuses while one exists, unless it is a link to the settings file: run
+`import` to move a plain one into place, and delete anything else.
 
 ### environment
 
