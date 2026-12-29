@@ -15,13 +15,6 @@ main() {
 
     git rev-parse -q --verify "refs/tags/$tag" >/dev/null && exit 0
 
-    # The release checks these too, but by then the tag is pushed: check first
-    local f v
-    for f in bash/fsecrets bash/esecrets bash/dsecrets bash/secrets-lib.sh; do
-        v="$(sed -n 's/^\(SECRETS_LIB_\)\{0,1\}VERSION=//p' "$f")"
-        [[ "$v" == "$version" ]] || { echo >&2 "$f has VERSION=$v, not $version (Cargo.toml)"; exit 1; }
-    done
-
     echo "Tagging $tag on $(git rev-parse --short HEAD)"
     git config user.name "github-actions[bot]"
     git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

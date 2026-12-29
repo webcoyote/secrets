@@ -1,13 +1,17 @@
 # Changelog
 
-All notable changes to `secrets` and the bash scripts (`fsecrets`,
-`esecrets`, `dsecrets`).
+All notable changes to `secrets`.
 
 ## [Unreleased]
 
 ### Added
 
 - Install with Homebrew: `brew install webcoyote/secrets/secrets`.
+
+### Removed
+
+- The bash scripts `fsecrets`, `esecrets` and `dsecrets` (and
+  `secrets-lib.sh`): releases no longer include them. Use `secrets`.
 
 ### Changed
 
