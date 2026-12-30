@@ -136,3 +136,61 @@ fn a_field_label_cant_run_a_command() {
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert_eq!(text(&out.stdout), "export TOKEN='v1'\n");
 }
+
+#[test]
+fn example_env_is_never_run() {
+    let f = Fixture::new("example", "# A token\nTOKEN=$(touch \"$MARKER\")\n");
+    f.set_item(&[("TOKEN", "v1")], &["op-doc"]);
+    for args in [
+        &["-m", "file", "env"][..],
+        &["-m", "file", "import"],
+        &["-m", "file", "list"],
+        &["-m", "file", "run", "--", "true"],
+        &["-m", "doc", "env"],
+        &["-m", "doc", "import"],
+        &["-m", "doc", "run", "--", "true"],
+        &["describe", "TOKEN"],
+    ] {
+        let out = f.run(args, "");
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert!(
+            text(&out.stderr).contains("example.env line 2: a $ that isn't $NAME or ${NAME}"),
+            "{args:?}: {}",
+            text(&out.stderr)
+        );
+        assert!(text(&out.stdout).is_empty(), "{args:?}");
+    }
+    assert!(!f.marker().exists());
+    assert!(!f.repo.join(".git/secrets_/.env").exists());
+}
+
+/// The file method copies example.env's lines into the settings file, which
+/// bash sources: it must read each value as secrets does.
+#[test]
+fn bash_reads_defaults_as_secrets_does() {
+    let example = "# Every form a value may take\n\
+                   A=plain-1.2/x:y@z,%=\n\
+                   B='it is $A `x` \\ \"q\" #no'\n\
+                   C=\"a  b $A ${A}c 'q' #no\"\n\
+                   D=$HOME/.ssh/${F}id$NOT_SET\n\
+                   E=x   # a comment\n\
+                   F=later\n\
+                   G=a'b c'\"d e\"é\n\
+                   H=\n\
+                   A=again$A\n";
+    let f = Fixture::new("defaults", example);
+    let env = |f: &Fixture| {
+        let out = f.run(&["-m", "file", "env"], "");
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        text(&out.stdout)
+    };
+    // No settings file yet: the defaults, as secrets reads them
+    let ours = env(&f);
+    assert!(
+        ours.contains("export C='a  b plain-1.2/x:y@z,%= plain-1.2/x:y@z,%=c '\\''q'\\'' #no'")
+    );
+    let out = f.run(&["-m", "file", "import"], "");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    // Now the settings file, a copy of example.env, as bash reads it
+    assert_eq!(env(&f), ours);
+}

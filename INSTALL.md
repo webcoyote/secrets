@@ -114,7 +114,8 @@ cargo install --locked --git https://github.com/webcoyote/secrets
 
 | Tool | Needed for |
 |---|---|
-| bash, git | Always: `secrets` reads `.env` and `example.env` by having bash source them |
+| git | Always: `secrets` finds the project and its settings file with it |
+| bash | The `file` method, and `import` from a `.env`: `secrets` reads `.env` by having bash source it. It reads `example.env` itself, and never runs it |
 | [1Password CLI](https://developer.1password.com/docs/cli/) (`op`) 2.44+, with the desktop app integration | Methods `environment` and `document` |
 | [direnv](https://direnv.net) | Optional: loading settings into your shell |
 | [fzf](https://github.com/junegunn/fzf) | Optional: a searchable picker that shows each setting's explanation (otherwise a numbered menu) |

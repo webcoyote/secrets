@@ -77,7 +77,10 @@ need to see, such as a newly generated one:
 
    A comment covers the settings below it, up to the next blank line or
    comment. `set` refuses names that aren't in `example.env` (except with the
-   `environment` method), so every setting stays explained.
+   `environment` method), so every setting stays explained. A default is
+   plain text, `'...'` or `"..."`, and may use `$NAME` or `${NAME}`:
+   `secrets` never runs `example.env`, and refuses one with other shell
+   syntax, such as `$(command)`, `export` or `~`.
 
 2. Run `secrets import`. It adds the new setting to the store with its
    default and keeps every existing value.
@@ -141,6 +144,7 @@ editing `.git/secrets_/.env`, reload by themselves.
 | `op` asks for the 1Password password instead of Touch ID | Ask the user to run `op signin --debug` themselves. `operation not permitted` on the app's `settings.json` means the terminal, or the program that starts its shells (e.g. Rex Server), needs Full Disk Access, then a restart. Point them to the README's "Unlocking 1Password with Touch ID" |
 | `NAME isn't in example.env` | Add it to `example.env`, with a comment, first |
 | `Stored under a name that isn't a setting name: ...` | A 1Password field or secret has a label that isn't letters, digits and `_`: ask the user to rename or delete it in 1Password. Nothing loads until then |
+| `example.env line N: ...` | That line isn't a comment or a `NAME=VALUE` with a literal value: fix it in `example.env` (no commands or other shell syntax) |
 | `ONEPASSWORD_VAULT not set` | Pass `-v VAULT`, or set it in `.envrc` (`secrets envrc` prints the block) |
 | `Both .env and .git/secrets_/.env exist and differ` | Ask the user to merge them; don't read either |
 | `.env is a plain file: run secrets import ...` | `secrets import` (moves it into `.git/secrets_/`) |

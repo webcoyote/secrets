@@ -1,7 +1,8 @@
 //! example.env and .env: setting names, explanations and values.
 //!
-//! Values are read the way .envrc reads them: bash sources the files, so
-//! quoting and `$VAR` expansion behave exactly as they do in your shell.
+//! .env, your own file, is read the way .envrc reads it: bash sources it,
+//! so quoting and `$VAR` expansion behave exactly as they do in your shell.
+//! example.env, which comes with the repo, is never run: see Example.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -52,17 +53,149 @@ pub fn sh_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', r"'\''"))
 }
 
+/// Whether C needs no quotes in a shell assignment.
+pub fn is_plain(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "_-./:@+,%=".contains(c)
+}
+
+/// The value TEXT gives a setting in example.env, where VAR gives a
+/// variable's value. Only what a shell reads as one literal word is allowed:
+///
+///   plain text    letters, digits and _-./:@+,%=
+///   '...'         anything but '
+///   "..."         anything but " ` \ and $ other than a reference
+///   $NAME ${NAME} the variable's value, outside quotes or in "..."
+///
+/// and after a space, a `# comment`. Everything else is an error (Err says
+/// what): command substitution, `${NAME:-...}`, backslashes, a space that
+/// would start a command, `~`. So bash gives the same value when it sources
+/// the line, and neither it nor this runs anything.
+fn default_value(text: &str, var: &dyn Fn(&str) -> String) -> std::result::Result<String, String> {
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => loop {
+                match chars.next() {
+                    Some('\'') => break,
+                    Some(c) => out.push(c),
+                    None => return Err("a ' without its closing '".into()),
+                }
+            },
+            '"' => loop {
+                match chars.next() {
+                    Some('"') => break,
+                    Some('$') => out.push_str(&var(&reference(&mut chars)?)),
+                    Some(c @ ('`' | '\\')) => return Err(format!("{c} inside \"...\"")),
+                    Some(c) => out.push(c),
+                    None => return Err("a \" without its closing \"".into()),
+                }
+            },
+            '$' => out.push_str(&var(&reference(&mut chars)?)),
+            ' ' | '\t' => {
+                let rest: String = chars.collect();
+                let rest = rest.trim_start();
+                if rest.is_empty() || rest.starts_with('#') {
+                    break;
+                }
+                return Err("a space outside quotes".into());
+            }
+            c if is_plain(c) || (!c.is_ascii() && c.is_alphanumeric()) => out.push(c),
+            c => return Err(format!("{c} outside quotes")),
+        }
+    }
+    Ok(out)
+}
+
+/// The NAME of a `$NAME` or `${NAME}` reference, after its `$`.
+fn reference(
+    chars: &mut std::iter::Peekable<std::str::Chars>,
+) -> std::result::Result<String, String> {
+    let mut name = String::new();
+    let braces = chars.next_if_eq(&'{').is_some();
+    while let Some(c) = chars.next_if(|c| *c == '_' || c.is_ascii_alphanumeric()) {
+        name.push(c);
+    }
+    if !is_name(&name) || (braces && chars.next() != Some('}')) {
+        return Err("a $ that isn't $NAME or ${NAME}".into());
+    }
+    Ok(name)
+}
+
 /// The committed list of settings, each explained by the comment above it.
+///
+/// example.env comes from the repo, so from anyone who can change it: a
+/// pull request, a branch you check out. `secrets` reads it itself and never
+/// has a shell run it, and refuses a file that isn't only comments, blank
+/// lines and `NAME=VALUE` lines whose values a shell would read the same way
+/// (see default_value). The file method copies its lines into the settings
+/// file, which bash does source: the same check keeps those safe.
 pub struct Example {
     pub path: PathBuf,
     text: String,
+    /// Each setting's default value, in file order; a repeated name's last
+    defaults: Vec<(String, String)>,
 }
 
 impl Example {
     pub fn load(path: PathBuf) -> Result<Self> {
         let text = fs::read_to_string(&path)
             .map_err(|e| exit(1, format!("Can't read {}: {e}", path.display())))?;
-        Ok(Self { path, text })
+        Self::parse(path, text, &|name| std::env::var(name).ok())
+    }
+
+    /// ENV gives the value of an environment variable, for `$NAME` in a
+    /// value that names no setting.
+    fn parse(path: PathBuf, text: String, env: &dyn Fn(&str) -> Option<String>) -> Result<Self> {
+        let names: HashSet<&str> = text.lines().filter_map(line_name).collect();
+        let mut defaults: Vec<(String, String)> = Vec::new();
+        for (i, line) in text.lines().enumerate() {
+            if line.trim().is_empty() || line.trim_start().starts_with('#') {
+                continue;
+            }
+            let value = match line.split_once('=') {
+                Some((name, value)) if is_name(name) => {
+                    // As in a shell: a setting above, else (unless it's a
+                    // setting below, not yet set) the environment
+                    let var = |n: &str| match defaults.iter().rfind(|(d, _)| d == n) {
+                        Some((_, v)) => v.clone(),
+                        None if names.contains(n) => String::new(),
+                        None => env(n).unwrap_or_default(),
+                    };
+                    default_value(value, &var).map(|v| (name.to_string(), v))
+                }
+                _ => Err("not a comment or a NAME=VALUE line".to_string()),
+            };
+            match value {
+                Ok((name, value)) => {
+                    defaults.retain(|(d, _)| *d != name);
+                    defaults.push((name, value));
+                }
+                Err(why) => {
+                    return Err(exit(
+                        1,
+                        format!(
+                            "{} line {}: {why}\n\
+                             A line is a comment, blank, or NAME=VALUE. secrets reads the file itself and\n\
+                             never runs it, so a value is plain text, '...' or \"...\", and may use $NAME\n\
+                             or ${{NAME}}: no commands, no other shell syntax.",
+                            path.display(),
+                            i + 1
+                        ),
+                    ));
+                }
+            }
+        }
+        Ok(Self {
+            path,
+            text,
+            defaults,
+        })
+    }
+
+    /// Each setting's default value.
+    pub fn defaults(&self) -> HashMap<String, String> {
+        self.defaults.iter().cloned().collect()
     }
 
     pub fn text(&self) -> &str {
@@ -487,13 +620,81 @@ pub fn set_private(path: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    const EXAMPLE: &str = "# Header\n\n# Token A\nA=\n\n# Pair\n# second line\nB=\nC=x\n# About D\nD=ask\n#E=\nnot a setting\nF=\n";
+    const EXAMPLE: &str = "# Header\n\n# Token A\nA=\n\n# Pair\n# second line\nB=\nC=x\n# About D\nD=ask\n#E=\n\nF=\n";
+
+    fn parse(text: &str) -> Result<Example> {
+        let env = |name: &str| (name == "HOME").then(|| "/home/me".to_string());
+        Example::parse(PathBuf::from("example.env"), text.into(), &env)
+    }
 
     fn example() -> Example {
-        Example {
-            path: PathBuf::from("example.env"),
-            text: EXAMPLE.into(),
+        parse(EXAMPLE).unwrap()
+    }
+
+    #[test]
+    fn defaults_are_read_like_a_shell() {
+        let text = "A=plain-1.2/x:y@z,%=\nB='it is $A `x` \\ \"q\"'\nC=\"a b $A ${A}c\"\n\
+                    D=$HOME/.ssh/${F}id\nE=x   # a comment\nF=later\nG=${NOT_SET}é\nA=again$A\n\
+                    H=a'b c'\"d e\"\nI=\n  # indented comment\n";
+        let d = parse(text).unwrap().defaults();
+        let get = |n: &str| d[n].as_str();
+        assert_eq!(get("B"), "it is $A `x` \\ \"q\"");
+        assert_eq!(get("C"), "a b plain-1.2/x:y@z,%= plain-1.2/x:y@z,%=c");
+        // F is a setting below: not yet set, and never from the environment
+        assert_eq!(get("D"), "/home/me/.ssh/id");
+        assert_eq!(get("E"), "x");
+        assert_eq!(get("F"), "later");
+        assert_eq!(get("G"), "é");
+        assert_eq!(get("A"), "againplain-1.2/x:y@z,%=");
+        assert_eq!(get("H"), "ab cd e");
+        assert_eq!(get("I"), "");
+    }
+
+    #[test]
+    fn example_env_is_never_code() {
+        for bad in [
+            "A=$(touch x)",
+            "A=`touch x`",
+            "A=\"$(touch x)\"",
+            "A=\"`touch x`\"",
+            "A=${B:-$(touch x)}",
+            "A=${B@P}",
+            "A=$((1+1))",
+            "A=x touch y",
+            "A=x; touch y",
+            "A=x && touch y",
+            "A=x | touch y",
+            "A=x > y",
+            "A=<(touch x)",
+            "A=~/x",
+            "A=a\\ b",
+            "A=\"a\\\"b\"",
+            "A='unclosed",
+            "A=\"unclosed",
+            "A=$1",
+            "A=$",
+            "A=${B",
+            "A=$'\\x41'",
+            "A=x #c; B=1\ntouch x",
+            "touch x",
+            "export A=1",
+            " A=1",
+            "A =1",
+            "A+=1",
+            "source other.env",
+        ] {
+            let err = parse(bad)
+                .err()
+                .unwrap_or_else(|| panic!("accepted: {bad}"));
+            assert!(err.to_string().contains("example.env line "), "{bad}");
         }
+        assert!(
+            parse("A=1\n\nB=$(x)\n")
+                .err()
+                .unwrap()
+                .to_string()
+                .starts_with("example.env line 3: a $ that isn't")
+        );
     }
 
     #[test]

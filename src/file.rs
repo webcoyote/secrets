@@ -258,8 +258,7 @@ impl Store for FileStore<'_> {
 
 /// Write VALUE bare when the shell reads it back unchanged, else quoted.
 pub fn quote_value(value: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "_-./:@+,%=".contains(c);
-    if value.chars().all(plain) {
+    if value.chars().all(crate::settings::is_plain) {
         value.to_string()
     } else {
         sh_quote(value)

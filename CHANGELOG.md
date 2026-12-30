@@ -58,6 +58,17 @@ All notable changes to `secrets`.
   unquoted, so a label such as `A=1; some-command; export B` ran that
   command when `.envrc` loaded the settings. Anyone who can edit the
   document or Environment could run commands as everyone who loads it.
+- `secrets` reads `example.env` itself, and no longer has bash source it.
+  The file was run as a script on every `env`, `run` and `import`, and
+  direnv reloads when it changes without asking again (it asks only for
+  `.envrc`): a default such as `TOKEN=$(some-command)`, from a pull request
+  or a branch you checked out, ran that command. `example.env` may now hold
+  only comments, blank lines and `NAME=VALUE` lines, where a value is plain
+  text, `'...'` or `"..."`, and may use `$NAME` or `${NAME}`; every command
+  refuses a file with anything else (command substitution, `${NAME:-...}`,
+  backslashes, `~`, `export`), naming the line. `.env`, your own file, is
+  still sourced by bash; with `import`, it can no longer use a variable
+  that only `example.env` sets.
 
 ## [0.3.2] - 2026-12-28
 

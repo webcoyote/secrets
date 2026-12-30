@@ -26,7 +26,7 @@ use std::io::IsTerminal;
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 
-use crate::settings::{Project, is_name, sh_quote, source_values};
+use crate::settings::{Project, is_name, sh_quote};
 use crate::store::Store;
 
 #[derive(Parser)]
@@ -520,7 +520,7 @@ fn check_stored_names(stored: &[(String, String)]) -> Result<()> {
 fn resolve(project: &Project, stored: Vec<(String, String)>) -> Result<Vec<(String, String)>> {
     check_stored_names(&stored)?;
     let names = all_names(project, &stored);
-    let mut defaults = source_values(&[&project.example.path], &project.example.names())?;
+    let mut defaults = project.example.defaults();
     Ok(names
         .into_iter()
         .map(|n| {
