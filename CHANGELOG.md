@@ -50,6 +50,15 @@ All notable changes to `secrets`.
   `import` moves a plain `./.env` into place as before; anything else must
   be deleted. Existing links keep working.
 
+### Security
+
+- `secrets env` and `secrets run` refuse to load while a stored setting's
+  name isn't a setting name (letters, digits and `_`), and `list` shows it
+  as `invalid`. A 1Password field's label can be any text: `env` printed it
+  unquoted, so a label such as `A=1; some-command; export B` ran that
+  command when `.envrc` loaded the settings. Anyone who can edit the
+  document or Environment could run commands as everyone who loads it.
+
 ## [0.3.2] - 2026-12-28
 
 ### Changed

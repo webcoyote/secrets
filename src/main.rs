@@ -111,7 +111,9 @@ environment, document: copy each setting to 1Password, from .env if there is
     /// List settings: set, empty, missing or extra (never values)
     #[command(after_help = "\
 missing: in example.env but not stored (import or set it)
-extra:   stored but not in example.env")]
+extra:   stored but not in example.env
+invalid: stored under a name that isn't a setting name; env and run refuse
+         to load until it's renamed or deleted")]
     List,
 
     /// Show a setting's explanation and whether it has a value
@@ -489,8 +491,34 @@ fn all_names(project: &Project, stored: &[(String, String)]) -> Vec<String> {
     names
 }
 
+/// Refuses STORED if a setting's name isn't valid. A 1Password field's
+/// label, or a name `secrets agent` was given, can be any text: printed as
+/// `export NAME=...` for the shell to eval, it would run as a command.
+/// Nothing loads until it's fixed, so it can't go unnoticed.
+fn check_stored_names(stored: &[(String, String)]) -> Result<()> {
+    let invalid: Vec<String> = stored
+        .iter()
+        .filter(|(name, _)| !is_name(name))
+        .map(|(name, _)| format!("{name:?}"))
+        .collect();
+    if invalid.is_empty() {
+        return Ok(());
+    }
+    Err(exit(
+        1,
+        format!(
+            "Stored under a name that isn't a setting name: {}\n\
+             A name is letters, digits and _, and doesn't start with a digit. Rename or\n\
+             delete it where it's stored; no settings load until then.",
+            invalid.join(", ")
+        ),
+    ))
+}
+
 /// Every setting with its value: the stored value, else example.env's default.
+/// An error if a stored setting's name isn't valid (see check_stored_names).
 fn resolve(project: &Project, stored: Vec<(String, String)>) -> Result<Vec<(String, String)>> {
+    check_stored_names(&stored)?;
     let names = all_names(project, &stored);
     let mut defaults = source_values(&[&project.example.path], &project.example.names())?;
     Ok(names
@@ -503,6 +531,15 @@ fn resolve(project: &Project, stored: Vec<(String, String)>) -> Result<Vec<(Stri
             (n, v)
         })
         .collect())
+}
+
+/// What `env` and `run` load: resolve, with the stored values from the
+/// agent when SECRETS_CACHE says so (see cache::stored). Values that are
+/// refused aren't left in the agent, or fixing the store wouldn't help
+/// until they expired.
+fn load(project: &Project, store: &dyn Store, is_file: bool) -> Result<Vec<(String, String)>> {
+    let stored = cache::stored(project, store, is_file)?;
+    resolve(project, stored).inspect_err(|_| forget_cached(project, store))
 }
 
 fn run(cli: Cli) -> Result<()> {
@@ -564,6 +601,11 @@ fn run(cli: Cli) -> Result<()> {
             let stored = store.stored()?;
             for name in all_names(&project, &stored) {
                 let status = match stored.iter().find(|(n, _)| *n == name) {
+                    // Quoted: it may hold anything, even terminal escapes
+                    _ if !is_name(&name) => {
+                        println!("{:<28} invalid  rename or delete it", format!("{name:?}"));
+                        continue;
+                    }
                     _ if !project.example.has(&name) => "extra",
                     None => "missing",
                     Some((_, v)) if v.is_empty() => "empty",
@@ -657,16 +699,14 @@ fn run(cli: Cli) -> Result<()> {
                 std::io::Write::flush(&mut std::io::stdout())?;
             }
             // Every value is read before any is printed: all or nothing
-            let stored = cache::stored(&project, store.as_ref(), is_file)?;
-            let values = resolve(&project, stored)?;
+            let values = load(&project, store.as_ref(), is_file)?;
             for (name, value) in values {
                 println!("export {name}={}", sh_quote(&value));
             }
         }
 
         Cmd::Run { command } => {
-            let stored = cache::stored(&project, store.as_ref(), is_file)?;
-            let values = resolve(&project, stored)?;
+            let values = load(&project, store.as_ref(), is_file)?;
             let mut cmd = std::process::Command::new(&command[0]);
             cmd.args(&command[1..]).envs(values);
             #[cfg(unix)]
@@ -697,4 +737,19 @@ fn run(cli: Cli) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_stored_names_are_refused() {
+        let pair = |n: &str| (n.to_string(), "v".to_string());
+        assert!(check_stored_names(&[pair("GOOD"), pair("_OK2")]).is_ok());
+        for bad in ["A=1; touch /tmp/x; export B", "API key", "", "1A"] {
+            let err = check_stored_names(&[pair("GOOD"), pair(bad)]).unwrap_err();
+            assert!(err.to_string().contains(&format!("{bad:?}")), "{bad}");
+        }
+    }
 }

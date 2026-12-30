@@ -140,6 +140,7 @@ editing `.git/secrets_/.env`, reload by themselves.
 | `Couldn't read 1Password document ...` / `op ... failed` | 1Password is locked, `op` isn't signed in, or the store doesn't exist: ask the user to unlock 1Password, or run `secrets import` |
 | `op` asks for the 1Password password instead of Touch ID | Ask the user to run `op signin --debug` themselves. `operation not permitted` on the app's `settings.json` means the terminal, or the program that starts its shells (e.g. Rex Server), needs Full Disk Access, then a restart. Point them to the README's "Unlocking 1Password with Touch ID" |
 | `NAME isn't in example.env` | Add it to `example.env`, with a comment, first |
+| `Stored under a name that isn't a setting name: ...` | A 1Password field or secret has a label that isn't letters, digits and `_`: ask the user to rename or delete it in 1Password. Nothing loads until then |
 | `ONEPASSWORD_VAULT not set` | Pass `-v VAULT`, or set it in `.envrc` (`secrets envrc` prints the block) |
 | `Both .env and .git/secrets_/.env exist and differ` | Ask the user to merge them; don't read either |
 | `.env is a plain file: run secrets import ...` | `secrets import` (moves it into `.git/secrets_/`) |
