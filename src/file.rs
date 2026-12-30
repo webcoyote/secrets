@@ -24,12 +24,21 @@ pub struct FileStore<'a> {
 
 impl FileStore<'_> {
     /// The settings file (see Project::store_paths), its directory created
-    /// if needed, with that directory's symbolic links resolved.
+    /// if needed, with that directory's symbolic links resolved. The
+    /// directory is made private (mode 700) even if it was there already,
+    /// with other permissions.
     fn created_env_file(&self) -> Result<PathBuf> {
         let paths = self.project.store_paths()?;
         create_private_dir(&paths.dir)?;
+        let dir = fs::canonicalize(&paths.dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+                .with_context(|| format!("Can't make {} private", dir.display()))?;
+        }
         let name = paths.env_file.file_name().context("no file name")?;
-        Ok(fs::canonicalize(&paths.dir)?.join(name))
+        Ok(dir.join(name))
     }
 
     /// Refuses when there's no settings file in the location
@@ -257,10 +266,27 @@ impl Store for FileStore<'_> {
 }
 
 /// Write VALUE bare when the shell reads it back unchanged, else quoted.
+/// A value with line breaks is written on one line, as $'...\n...': the
+/// settings file is edited a line at a time, so a value spread over several
+/// could have one of its lines taken for another setting's and replaced.
 pub fn quote_value(value: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "_-./:@+,%=".contains(c);
-    if value.chars().all(plain) {
+    if value.chars().all(crate::settings::is_plain) {
         value.to_string()
+    } else if value.contains(['\n', '\r']) {
+        let mut out = String::from("$'");
+        for c in value.chars() {
+            match c {
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\'' | '\\' => {
+                    out.push('\\');
+                    out.push(c);
+                }
+                c => out.push(c),
+            }
+        }
+        out.push('\'');
+        out
     } else {
         sh_quote(value)
     }
@@ -284,6 +310,8 @@ mod tests {
         assert_eq!(quote_value("abc-123"), "abc-123");
         assert_eq!(quote_value(""), "");
         assert_eq!(quote_value("a b"), "'a b'");
+        assert_eq!(quote_value("it's"), r"'it'\''s'");
+        assert_eq!(quote_value("a\nB=1'\\\r\n"), r"$'a\nB=1\'\\\r\n'");
         assert!(continues_on_next_line("'abc"));
         assert!(continues_on_next_line("\""));
         assert!(!continues_on_next_line("'abc'"));

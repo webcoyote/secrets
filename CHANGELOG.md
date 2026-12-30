@@ -50,6 +50,39 @@ All notable changes to `secrets`.
   `import` moves a plain `./.env` into place as before; anything else must
   be deleted. Existing links keep working.
 
+### Security
+
+- `secrets env` and `secrets run` refuse to load while a stored setting's
+  name isn't a setting name (letters, digits and `_`), and `list` shows it
+  as `invalid`. A 1Password field's label can be any text: `env` printed it
+  unquoted, so a label such as `A=1; some-command; export B` ran that
+  command when `.envrc` loaded the settings. Anyone who can edit the
+  document or Environment could run commands as everyone who loads it.
+- `secrets` reads `example.env` itself, and no longer has bash source it.
+  The file was run as a script on every `env`, `run` and `import`, and
+  direnv reloads when it changes without asking again (it asks only for
+  `.envrc`): a default such as `TOKEN=$(some-command)`, from a pull request
+  or a branch you checked out, ran that command. `example.env` may now hold
+  only comments, blank lines and `NAME=VALUE` lines, where a value is plain
+  text, `'...'` or `"..."`, and may use `$NAME` or `${NAME}`; every command
+  refuses a file with anything else (command substitution, `${NAME:-...}`,
+  backslashes, `~`, `export`), naming the line. `.env`, your own file, is
+  still sourced by bash; with `import`, it can no longer use a variable
+  that only `example.env` sets.
+
+### Fixed
+
+- `secrets set` with the document method refuses, as `import` does, to
+  change a 1Password item that lacks the `op-doc` tag: another item in the
+  vault with the document's name is left alone.
+- The file method's `set` writes a value with line breaks on one line, as
+  `$'...\n...'`. It was written over several lines, and when one of them
+  looked like another setting's (`NAME=...`), setting that one replaced the
+  line and broke the file.
+- The file method's `import` makes the settings directory private (mode
+  700) when it already exists with other permissions, not only when it
+  creates it.
+
 ## [0.3.2] - 2026-12-28
 
 ### Changed

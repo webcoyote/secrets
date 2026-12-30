@@ -68,7 +68,11 @@ cargo install --locked --git https://github.com/webcoyote/secrets
    ```
 
    A comment covers the settings below it, up to the next blank line or
-   comment.
+   comment. `example.env` holds only comments, blank lines and `NAME=VALUE`
+   lines. A value is plain text, `'...'` or `"..."`, and may use `$NAME` or
+   `${NAME}`. `secrets` reads the file itself and never runs it, so a
+   change to it (a pull request, a branch you check out) can't run a
+   command: it refuses a file with anything else, such as `$(command)`.
 
 2. Choose a method and create the store:
 

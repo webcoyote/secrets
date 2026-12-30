@@ -231,19 +231,15 @@ pub fn import_values(
         if extra {
             names.extend(extras.iter().cloned());
         }
+        // example.env's defaults (read, never run), then what .env assigns.
+        // .env is the user's own file: bash sources it, as it always has.
+        let mut values = project.example.defaults();
+        values.extend(crate::settings::source_values(&[&dotenv], &assigned)?);
         let overwrite = if force { assigned } else { Vec::new() };
-        (
-            crate::settings::source_values(&[&project.example.path, &dotenv], &names)?,
-            overwrite,
-            extras,
-        )
+        (values, overwrite, extras)
     } else {
         eprintln!("No .env: using the defaults in example.env");
-        (
-            crate::settings::source_values(&[&project.example.path], &names)?,
-            Vec::new(),
-            Vec::new(),
-        )
+        (project.example.defaults(), Vec::new(), Vec::new())
     };
     let values = names
         .into_iter()

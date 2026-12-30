@@ -101,6 +101,24 @@ impl DocumentStore<'_> {
         ))
     }
 
+    /// Refuses to change ITEM unless this tool made it: another item in the
+    /// vault may have the document's name.
+    fn check_tagged(&self, item: &Value) -> Result<()> {
+        let tagged = item["tags"]
+            .as_array()
+            .is_some_and(|t| t.iter().any(|t| t == TAG));
+        if tagged {
+            return Ok(());
+        }
+        Err(exit(
+            1,
+            format!(
+                "{} exists but wasn't made by this tool (no {TAG} tag); not changing it",
+                self.label()
+            ),
+        ))
+    }
+
     /// Save ITEM (JSON through stdin).
     fn save(&self, item: &Value) -> Result<()> {
         let id = item["id"].as_str().unwrap_or_default();
@@ -159,6 +177,7 @@ impl Store for DocumentStore<'_> {
 
     fn set(&self, name: &str, value: ValueSource) -> Result<()> {
         let mut item = self.item()?;
+        self.check_tagged(&item)?;
         let value = value()?;
         put(&mut item, name, &value);
         self.save(&item)
@@ -185,18 +204,7 @@ impl Store for DocumentStore<'_> {
             return Ok(());
         };
 
-        let tagged = item["tags"]
-            .as_array()
-            .is_some_and(|t| t.iter().any(|t| t == TAG));
-        if !tagged {
-            return Err(exit(
-                1,
-                format!(
-                    "{} exists but wasn't made by this tool (no {TAG} tag); not changing it",
-                    self.label()
-                ),
-            ));
-        }
+        self.check_tagged(&item)?;
         let have: Vec<String> = settings(&item)
             .filter_map(|f| f["label"].as_str().map(String::from))
             .collect();
