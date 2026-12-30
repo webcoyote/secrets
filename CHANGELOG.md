@@ -70,6 +70,12 @@ All notable changes to `secrets`.
   still sourced by bash; with `import`, it can no longer use a variable
   that only `example.env` sets.
 
+### Fixed
+
+- `secrets set` with the document method refuses, as `import` does, to
+  change a 1Password item that lacks the `op-doc` tag: another item in the
+  vault with the document's name is left alone.
+
 ## [0.3.2] - 2026-12-28
 
 ### Changed

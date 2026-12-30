@@ -89,6 +89,7 @@ impl Fixture {
     fn set_item(&self, token: &str) {
         let item = serde_json::json!({
             "id": "item1",
+            "tags": ["op-doc"],
             "fields": [{ "id": "TOKEN", "label": "TOKEN", "type": "CONCEALED", "value": token }],
         });
         fs::write(self.root.join("item.json"), item.to_string()).unwrap();

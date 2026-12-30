@@ -70,6 +70,10 @@ impl Fixture {
         fs::write(self.root.join("item.json"), item.to_string()).unwrap();
     }
 
+    fn item(&self) -> String {
+        fs::read_to_string(self.root.join("item.json")).unwrap()
+    }
+
     /// A file that commands in the tests try to create.
     fn marker(&self) -> PathBuf {
         self.root.join("marker")
@@ -193,4 +197,21 @@ fn bash_reads_defaults_as_secrets_does() {
     assert!(out.status.success(), "{}", text(&out.stderr));
     // Now the settings file, a copy of example.env, as bash reads it
     assert_eq!(env(&f), ours);
+}
+
+#[test]
+fn set_changes_only_a_document_this_tool_made() {
+    let f = Fixture::new("tag", "# A token\nTOKEN=\n");
+    // Another item with the document's name, such as a login
+    f.set_item(&[("TOKEN", "theirs")], &["work"]);
+    let before = f.item();
+    let out = f.run(&["-m", "doc", "set", "TOKEN"], "mine\n");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stderr).contains("no op-doc tag"));
+    assert_eq!(f.item(), before);
+
+    f.set_item(&[("TOKEN", "old")], &["work", "op-doc"]);
+    let out = f.run(&["-m", "doc", "set", "TOKEN"], "mine\n");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(f.item().contains("\"mine\""));
 }
