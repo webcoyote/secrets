@@ -216,15 +216,8 @@ impl Project {
     /// `-`; HASH is the first 32 hex digits of the SHA-256 of the project's
     /// path in the main repo.
     pub fn store_paths_in(&self, location: Location) -> Result<StorePaths> {
-        let common = PathBuf::from(git(&[
-            "-C",
-            &self.top.to_string_lossy(),
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-common-dir",
-        ])?);
         if location == Location::Git {
-            let dir = common.join("secrets_").join(&self.rel);
+            let dir = self.git_common_dir()?.join("secrets_").join(&self.rel);
             return Ok(StorePaths {
                 env_file: dir.join(".env"),
                 stamp: dir.join("changed"),
@@ -232,6 +225,30 @@ impl Project {
             });
         }
         let dir = state_dir()?;
+        let base = self.file_name()?;
+        Ok(StorePaths {
+            env_file: dir.join(format!("{base}.env")),
+            stamp: dir.join(format!("{base}.changed")),
+            dir,
+        })
+    }
+
+    fn git_common_dir(&self) -> Result<PathBuf> {
+        Ok(PathBuf::from(git(&[
+            "-C",
+            &self.top.to_string_lossy(),
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+        ])?))
+    }
+
+    /// NAME-HASH: the name of this project's files outside the repo, unique
+    /// to the project and shared by the main repo's worktrees (see
+    /// store_paths_in). `secrets location --name` prints it, for scripts that
+    /// keep their own files per project, such as a cache.
+    pub fn file_name(&self) -> Result<String> {
+        let common = self.git_common_dir()?;
         let main_repo = common.parent().context("git common dir has no parent")?;
         let mut project = main_repo.to_string_lossy().into_owned();
         let mut name: Vec<String> = main_repo
@@ -249,12 +266,7 @@ impl Project {
             .take(16)
             .map(|b| format!("{b:02x}"))
             .collect();
-        let base = format!("{}-{hash}", name.join("-"));
-        Ok(StorePaths {
-            env_file: dir.join(format!("{base}.env")),
-            stamp: dir.join(format!("{base}.changed")),
-            dir,
-        })
+        Ok(format!("{}-{hash}", name.join("-")))
     }
 
     /// A file `set` and `import` rewrite after changing a setting, so direnv
@@ -291,7 +303,7 @@ impl Location {
         Self::parse(&std::env::var("SECRETS_LOCATION").unwrap_or_default())
     }
 
-    fn parse(value: &str) -> Result<Self> {
+    pub fn parse(value: &str) -> Result<Self> {
         match value {
             "" | "git" => Ok(Self::Git),
             "home" => Ok(Self::Home),
