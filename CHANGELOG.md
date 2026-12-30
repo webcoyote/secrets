@@ -75,6 +75,10 @@ All notable changes to `secrets`.
 - `secrets set` with the document method refuses, as `import` does, to
   change a 1Password item that lacks the `op-doc` tag: another item in the
   vault with the document's name is left alone.
+- The file method's `set` writes a value with line breaks on one line, as
+  `$'...\n...'`. It was written over several lines, and when one of them
+  looked like another setting's (`NAME=...`), setting that one replaced the
+  line and broke the file.
 
 ## [0.3.2] - 2026-12-28
 

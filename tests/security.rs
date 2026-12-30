@@ -215,3 +215,24 @@ fn set_changes_only_a_document_this_tool_made() {
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert!(f.item().contains("\"mine\""));
 }
+
+#[test]
+fn a_value_with_line_breaks_stays_on_one_line() {
+    let f = Fixture::new("lines", "# Two settings\nA=\nB=\n");
+    let run = |args: &[&str], stdin: &str| {
+        let out = f.run(args, stdin);
+        assert!(out.status.success(), "{args:?}: {}", text(&out.stderr));
+        text(&out.stdout)
+    };
+    run(&["import"], "");
+    // A's second line looks like B's
+    let a = "-----BEGIN-----\nB=not B's 'value' \\ $HOME `x`\r\n-----END-----";
+    run(&["set", "A"], a);
+    run(&["set", "B"], "b1");
+    run(&["set", "A"], a);
+    run(&["set", "B"], "b2");
+    assert_eq!(run(&["get", "A", "-r"], ""), a);
+    assert_eq!(run(&["get", "B", "-r"], ""), "b2");
+    let file = fs::read_to_string(f.repo.join(".git/secrets_/.env")).unwrap();
+    assert_eq!(file.lines().count(), 3, "{file}");
+}
