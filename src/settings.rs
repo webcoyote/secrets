@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
+use sha2::{Digest, Sha256};
 
 use crate::exit;
 
@@ -196,24 +197,71 @@ impl Project {
         self.top.join(".env")
     }
 
-    /// <git common dir>/secrets_/<project dir in the repo>: in a worktree
-    /// .git is a file, hence the common dir. Not created here.
-    pub fn secrets_dir(&self) -> Result<PathBuf> {
-        let common = git(&[
+    /// Where the file method's settings live, and the stamp direnv watches,
+    /// in the location $SECRETS_LOCATION chooses. Not created here.
+    pub fn store_paths(&self) -> Result<StorePaths> {
+        self.store_paths_in(Location::from_env()?)
+    }
+
+    /// Where the file method's settings live in LOCATION:
+    ///
+    /// git: <git common dir>/secrets_/<project dir in the repo>/.env and
+    /// .../changed. In a worktree .git is a file, hence the common dir.
+    ///
+    /// home: <state dir>/<name>-<hash>.env and .changed, where the state dir
+    /// is $XDG_STATE_HOME/secrets (default ~/.local/state/secrets). One
+    /// directory serves every repo; files are named for the main repo (the
+    /// common dir's parent), so its worktrees share them. NAME is the repo's
+    /// directory name, then the project's directory in the repo, joined with
+    /// `-`; HASH is the first 32 hex digits of the SHA-256 of the project's
+    /// path in the main repo.
+    pub fn store_paths_in(&self, location: Location) -> Result<StorePaths> {
+        let common = PathBuf::from(git(&[
             "-C",
             &self.top.to_string_lossy(),
             "rev-parse",
             "--path-format=absolute",
             "--git-common-dir",
-        ])?;
-        Ok(PathBuf::from(common).join("secrets_").join(&self.rel))
+        ])?);
+        if location == Location::Git {
+            let dir = common.join("secrets_").join(&self.rel);
+            return Ok(StorePaths {
+                env_file: dir.join(".env"),
+                stamp: dir.join("changed"),
+                dir,
+            });
+        }
+        let dir = state_dir()?;
+        let main_repo = common.parent().context("git common dir has no parent")?;
+        let mut project = main_repo.to_string_lossy().into_owned();
+        let mut name: Vec<String> = main_repo
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .into_iter()
+            .collect();
+        for part in self.rel.iter() {
+            let part = part.to_string_lossy();
+            project = format!("{project}/{part}");
+            name.push(part.into_owned());
+        }
+        let hash: String = Sha256::digest(project.as_bytes())
+            .iter()
+            .take(16)
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let base = format!("{}-{hash}", name.join("-"));
+        Ok(StorePaths {
+            env_file: dir.join(format!("{base}.env")),
+            stamp: dir.join(format!("{base}.changed")),
+            dir,
+        })
     }
 
     /// A file `set` and `import` rewrite after changing a setting, so direnv
     /// (watching it: `secrets env --direnv`) reloads. 1Password has no file
     /// to watch. Holds no secrets.
     pub fn stamp(&self) -> Result<PathBuf> {
-        Ok(self.secrets_dir()?.join("changed"))
+        Ok(self.store_paths()?.stamp)
     }
 
     pub fn touch_stamp(&self) -> Result<()> {
@@ -226,6 +274,75 @@ impl Project {
         fs::write(&stamp, format!("{now}\n"))
             .with_context(|| format!("Can't write {}", stamp.display()))
     }
+}
+
+/// Where the file method keeps its settings: $SECRETS_LOCATION, `git` (the
+/// default, also when empty) or `home`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Location {
+    /// Inside the repo's .git directory
+    Git,
+    /// In your home directory's state directory (see state_dir)
+    Home,
+}
+
+impl Location {
+    pub fn from_env() -> Result<Self> {
+        Self::parse(&std::env::var("SECRETS_LOCATION").unwrap_or_default())
+    }
+
+    fn parse(value: &str) -> Result<Self> {
+        match value {
+            "" | "git" => Ok(Self::Git),
+            "home" => Ok(Self::Home),
+            other => Err(exit(
+                2,
+                format!("SECRETS_LOCATION is {other:?}: use git (the default) or home"),
+            )),
+        }
+    }
+
+    /// The other location, where settings may be left after a change.
+    pub fn other(self) -> Self {
+        match self {
+            Self::Git => Self::Home,
+            Self::Home => Self::Git,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Git => "git",
+            Self::Home => "home",
+        }
+    }
+}
+
+/// $XDG_STATE_HOME/secrets, or ~/.local/state/secrets when XDG_STATE_HOME
+/// is unset, empty or relative (the XDG spec says to ignore relative paths).
+fn state_dir() -> Result<PathBuf> {
+    let xdg = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|d| d.is_absolute());
+    let base = match xdg {
+        Some(d) => d,
+        None => std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|h| h.is_absolute())
+            .ok_or_else(|| exit(1, "SECRETS_LOCATION=home, but HOME isn't set"))?
+            .join(".local/state"),
+    };
+    Ok(base.join("secrets"))
+}
+
+/// See Project::store_paths.
+pub struct StorePaths {
+    /// The directory holding both files
+    pub dir: PathBuf,
+    /// The file method's settings file
+    pub env_file: PathBuf,
+    /// Rewritten after changes, for direnv
+    pub stamp: PathBuf,
 }
 
 /// Create DIR, and any missing parents, with mode 700.
@@ -365,6 +482,15 @@ mod tests {
             path: PathBuf::from("example.env"),
             text: EXAMPLE.into(),
         }
+    }
+
+    #[test]
+    fn location_values() {
+        assert_eq!(Location::parse("").unwrap(), Location::Git);
+        assert_eq!(Location::parse("git").unwrap(), Location::Git);
+        assert_eq!(Location::parse("home").unwrap(), Location::Home);
+        assert!(Location::parse("~/secrets").is_err());
+        assert_eq!(Location::Git.other(), Location::Home);
     }
 
     #[test]

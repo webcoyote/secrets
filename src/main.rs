@@ -1,7 +1,8 @@
 //! secrets: manage a project's settings and secrets with one of three
 //! methods (see README.md), chosen by --method or $SECRETS_METHOD:
 //!
-//!   file         .git/secrets_/.env (plain text, mode 600)
+//!   file         .git/secrets_/.env, or with SECRETS_LOCATION=home,
+//!                ~/.local/state/secrets/<repo>-<hash>.env (plain text, mode 600)
 //!   environment  a 1Password Environment, one secret per setting
 //!   document     a 1Password document, one concealed field per setting
 //!
@@ -77,7 +78,7 @@ struct Cli {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Method {
-    /// .git/secrets_/.env, a plain file inside .git
+    /// .git/secrets_/.env, a plain file inside .git [$SECRETS_LOCATION=home: ~/.local/state/secrets]
     File,
     /// 1Password Environment $ONEPASSWORD_ENVIRONMENT
     #[value(alias = "env")]
@@ -162,6 +163,13 @@ Unstored settings get example.env's default. Won't print to a terminal.
 
     /// Print a setting's explanation
     Describe { name: String },
+
+    /// Print the settings file's path, or nothing if there's none
+    #[command(after_help = "\
+file method: the settings file in the location SECRETS_LOCATION chooses
+  (git or home), if it exists. Prints nothing when it doesn't, and for the
+  1Password methods, which have no file. Never prints values.")]
+    Location,
 
     /// Print a .envrc block that loads the settings: secrets envrc >> .envrc
     #[command(after_help = "\
@@ -271,8 +279,8 @@ fn open_store<'a>(cli: &Cli, project: &'a Project) -> Result<Box<dyn Store + 'a>
 /// The part of `secrets envrc`'s block that loads .envrc.local
 /// (source_env_if_exists also watches it, so direnv reloads on changes).
 const LOCAL_BLOCK: &str = "
-# .envrc.local, kept out of git, holds settings for this machine, such as
-# OP_ACCOUNT (the 1Password account). `secrets local` prints a sample.
+# .envrc.local contains personal settings for this computer, for example
+# SECRETS_LOCATION or OP_ACCOUNT. To create .envrc.local use `secrets local`.
 source_env_if_exists .envrc.local
 
 ";
@@ -283,13 +291,23 @@ fn local(account: Option<String>) -> String {
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "my.1password.com".into());
     format!(
-        "# Settings for this machine, kept out of git. .envrc loads this file after\n\
-         # its own settings, so these override them. Made by `secrets local`.\n\
+        "# The command `secrets local` created this file. It contains personal settings\n\
+         # for this computer which override .envrc. Do not store this file in git.\n\
          \n\
-         # The 1Password account op uses: a sign-in address, account UUID or user ID\n\
-         # (`op account list`). my.1password.com is the address of individual and\n\
-         # family accounts; a business account has its own, e.g. yourco.1password.com.\n\
-         export OP_ACCOUNT={}\n",
+         # OP_ACCOUNT is the 1Password account that `op` uses. Set it if you sign in to\n\
+         # more than one account. The value is a sign-in address, an account UUID or\n\
+         # a user ID. To show these values, use `op account list`. Individual and\n\
+         # family accounts use my.1password.com. A business account has a different\n\
+         # address, for example yourco.1password.com.\n\
+         export OP_ACCOUNT={}\n\
+         \n\
+         # SECRETS_LOCATION selects where the file method keeps the settings:\n\
+         #   git    in the .git directory of the repo (default)\n\
+         #   home   in $XDG_STATE_HOME/secrets (default: ~/.local/state/secrets).\n\
+         # If you change SECRETS_LOCATION, the secrets tool does not move the\n\
+         # settings. Until you move the settings, secrets commands stop and show the\n\
+         # mv command that moves them.\n\
+         # export SECRETS_LOCATION=home\n",
         file::quote_value(&account)
     )
 }
@@ -299,42 +317,25 @@ fn envrc(cli: &Cli, project: &Project, scope: Scope) -> Result<String> {
     let given = |v: &Option<String>| v.clone().filter(|v| !v.is_empty());
     let repo = project.default_name();
     let set = |name: &str, value: &str| format!("export {name}={}\n", file::quote_value(value));
-    let mut out = match scope {
-        Scope::Shell => String::from(
-            "# Load this project's settings and secrets with the secrets tool (secrets -h).\n\
-             # example.env lists and explains them. Made by `secrets envrc`.\n",
-        ),
-        Scope::Command => String::from(
-            "# Configure the secrets tool (secrets -h) for this project's settings and secrets.\n\
-             # example.env lists and explains them. Made by `secrets envrc --scope command`.\n",
-        ),
-    };
-    match cli.method {
-        Method::File => {
-            let store: Vec<String> = project
-                .rel
-                .iter()
-                .map(|c| c.to_string_lossy().into_owned())
-                .collect();
-            let store = [".git/secrets_".to_string()]
-                .into_iter()
-                .chain(store)
-                .chain([".env".to_string()])
-                .collect::<Vec<_>>()
-                .join("/");
-            out.push_str(&format!("# Stored in {store} (secrets import makes it)\n"));
-            out.push_str(&set("SECRETS_METHOD", "file"));
+    let mut out = String::from(match scope {
+        Scope::Shell => {
+            "# The command `secrets envrc` created this file. direnv uses this script to\n\
+             # load secrets into the shell environment. example.env describes each setting.\n"
         }
+        Scope::Command => {
+            "# The command `secrets envrc --scope command` created this file. direnv uses\n\
+             # this script to configure the secrets tool, but does not load secrets into\n\
+             # the shell environment. example.env describes each setting.\n"
+        }
+    });
+    match cli.method {
+        Method::File => out.push_str(&set("SECRETS_METHOD", "file")),
         Method::Environment => {
-            out.push_str(
-                "# Stored in this 1Password Environment, one secret per setting (name or ID)\n",
-            );
             out.push_str(&set("SECRETS_METHOD", "environment"));
             let env = given(&cli.environment).unwrap_or(repo);
             out.push_str(&set("ONEPASSWORD_ENVIRONMENT", &env));
         }
         Method::Document => {
-            out.push_str("# Stored in this 1Password document, one field per setting\n");
             out.push_str(&set("SECRETS_METHOD", "document"));
             let vault = given(&cli.vault).ok_or_else(|| {
                 exit(
@@ -350,21 +351,28 @@ fn envrc(cli: &Cli, project: &Project, scope: Scope) -> Result<String> {
     out.push_str(LOCAL_BLOCK);
     match scope {
         Scope::Shell => {
-            if !matches!(cli.method, Method::File) {
-                out.push_str("# After changes in the 1Password app, run `direnv reload`\n");
-            }
             out.push_str(
                 "if ! has secrets; then\n\
                  \x20   log_error \"secrets not found: install it to load this project's settings\"\n\
                  \x20   return 0\n\
                  fi\n\
-                 \n\
-                 eval \"$(secrets env --direnv)\"\n",
+                 \n",
             );
+            out.push_str(if matches!(cli.method, Method::File) {
+                "# Load the settings into this shell. direnv loads the settings again when\n\
+                 # you change the settings file, or after `secrets set` or `secrets import`.\n"
+            } else {
+                "# Load the settings into this shell. direnv loads the settings again after\n\
+                 # `secrets set` or `secrets import`. If you change a value in the 1Password\n\
+                 # app, use `direnv reload`.\n"
+            });
+            out.push_str("eval \"$(secrets env --direnv)\"\n");
         }
         // secrets run reads fresh values every time: no watch_file, no reload
         Scope::Command => out.push_str(
-            "# Settings are NOT loaded into this shell. Give them to one command at a time:\n\
+            "# This file does not load the settings into this shell. Programs that you\n\
+             # start from this shell cannot read the settings. Examples are editors,\n\
+             # install scripts and AI agents. To give the settings to one command, use:\n\
              #   secrets run -- COMMAND ARGS...\n\
              if ! has secrets; then\n\
              \x20   log_error \"secrets not found: install it to run commands with this project's settings\"\n\
@@ -426,6 +434,15 @@ fn run(cli: Cli) -> Result<()> {
     }
     if let Cmd::Envrc { scope } = &cli.command {
         print!("{}", envrc(&cli, &project, *scope)?);
+        return Ok(());
+    }
+    if let Cmd::Location = &cli.command {
+        if let Method::File = cli.method {
+            let env_file = project.store_paths()?.env_file;
+            if env_file.is_file() {
+                println!("{}", env_file.display());
+            }
+        }
         return Ok(());
     }
     let store = open_store(&cli, &project)?;
@@ -562,7 +579,9 @@ fn run(cli: Cli) -> Result<()> {
             println!("{}", ui::pick(&project.example, &names, *new)?);
         }
 
-        Cmd::Describe { .. } | Cmd::Envrc { .. } | Cmd::Local => unreachable!("handled above"),
+        Cmd::Describe { .. } | Cmd::Envrc { .. } | Cmd::Local | Cmd::Location => {
+            unreachable!("handled above")
+        }
     }
     Ok(())
 }
