@@ -15,24 +15,16 @@
 
 <br clear="left">
 
-Keep a project's settings and secrets (API tokens, passwords) out of git,
-with one command whichever way you store them:
+Keep a project's settings and secrets (API tokens, passwords) out of git.
 
 | Method | Where the values live |
 |---|---|
-| `file` | `.git/secrets_/.env`, or a directory you choose (plain text, mode 600) |
-| `environment` (or `env`) | A 1Password Environment, one secret per setting |
-| `document` (or `doc`) | A 1Password document (Secure Note), one concealed field per setting |
+| `file` | `.git/secrets_/.env` (an uncommitted file) |
+| `document` (or `doc`) | A 1Password document |
+| `environment` (or `env`) | A 1Password Environment |
 
-In every method, the committed `example.env` lists every setting, explains
-each one in the comment above it, and gives its default. `secrets` shows
-those explanations wherever you choose or change a setting.
-
-> [!NOTE]
-> This tool was created based on exploratory work done in
-> [env-secrets-compared](https://github.com/webcoyote/env-secrets-compared):
-> it compares the three methods (security, offline use, sharing, editing) and
-> does the same with short shell scripts and no build step.
+The file `example.env` describes every setting and `secrets` shows those
+explanations wherever you choose or change a setting.
 
 ## Contents
 
@@ -60,7 +52,7 @@ With [Rust](https://rustup.rs) installed, you can also build it:
 cargo install --locked --git https://github.com/webcoyote/secrets
 ```
 
-[INSTALL.md](INSTALL.md) includes other ways to install.
+[INSTALL.md](INSTALL.md) includes other ways to install, including Windows.
 
 ## Set up a project
 
@@ -114,17 +106,9 @@ cargo install --locked --git https://github.com/webcoyote/secrets
 
 ### Several projects in one repo
 
-A project is the directory with `example.env`: `secrets` uses the nearest
-one from the current directory up to the top of the git repo. So a repo can
-hold several projects, each in its own directory with its own `example.env`
-and `.envrc`, and commands work from any directory below one.
-
-With the `file` method, each project's settings are stored apart, in
-`.git/secrets_/DIR/.env` (or, with `SECRETS_LOCATION=home`,
-`~/.local/state/secrets/REPO-DIR-HASH.env`). With the
-1Password methods, give each project its own document or Environment:
-`secrets envrc` names it after the repo and the project's directory, such as
-`myrepo-web-api` for `web/api`.
+A git repository may contain multiple levels of directories that include
+`example.env` and `.envrc` files. `secrets` will load the nearest one up
+from the current directory up to the top of the git repo.
 
 ## Commands
 
@@ -134,39 +118,36 @@ or `-v`/`$ONEPASSWORD_VAULT` and `-d`/`$ONEPASSWORD_DOCUMENT`.
 
 | Command | Does |
 |---|---|
-| `secrets import [-f]` | Create the store from `example.env`, or add settings new to it. `-f` overwrites 1Password values with those `.env` assigns |
-| `secrets list` | Every setting: `set`, `empty`, `missing` or `extra`, with the first line of its explanation. Never prints values |
-| `secrets get [NAME] [-r]` | A setting's explanation and whether it has a value; `-r` prints only the value, for scripts |
-| `secrets set [NAME]` | Show the explanation, then read the value from a hidden prompt or a pipe |
+| `secrets import [-f]` | Create/update the store from `example.env`, and add settings to it. `-f` overwrites existing 1Password values with those an `.env` file defines |
+| `secrets list` | Show secrets names and descriptions, but not values |
+| `secrets get [NAME] [-r]` | Describe a setting and whether it has a value; `-r` prints only the value, for scripts |
+| `secrets set [NAME]` | Show the explanation, then read the value |
 | `secrets env` | Print `export` lines; refuses to print to a terminal |
 | `secrets env -D` | The same, after a `watch_file` line, for `.envrc` |
-| `secrets env -r` | Method `document`: `example.env` with `op://` references (no secrets) |
+| `secrets env -r` | Method `document`: `example.env` with `op://` references |
 | `secrets run -- COMMAND` | Run one command with the settings in its environment |
-| `secrets pick [-n]` | Pick a setting and print its name |
 | `secrets describe NAME` | Print a setting's explanation |
 | `secrets envrc [-s SCOPE]` | Print a `.envrc` block that loads the settings into the shell, or with `-s command` only configures `secrets` for `secrets run` |
 | `secrets location` | Print the `file` method's settings file path, or nothing if there's none (or with a 1Password method) |
+| `secrets location --name` | Print the name of this project's files outside the repo, for scripts that keep their own |
+| `secrets location --watch` | Print the files `secrets env --direnv` watches, one per line |
+| `secrets agent status` / `stop` | Show what `secrets agent` holds (never values), or drop everything and stop it (see `SECRETS_CACHE`) |
+| `secrets config` | List the variables `secrets` reads that you can set (`SECRETS_CACHE`, `OP_ACCOUNT`...), with their values or defaults; flags invalid ones |
 | `secrets local` | Print a sample `.envrc.local`, for settings kept out of git such as `OP_ACCOUNT` |
 
-Without NAME, `get` and `set` show a picker. `set` accepts only settings in
-`example.env` (add new ones there, with a comment, first), except with the
-`environment` method.
+Examples:
 
 ```bash
 secrets list
 pbpaste | secrets set HOSTING_API_TOKEN
-token="$(secrets get HOSTING_API_TOKEN -r)"
+TOKEN="$(secrets get HOSTING_API_TOKEN -r)"
 SECRETS_METHOD=environment secrets run -- ./deploy
 op run --env-file=<(secrets -m doc env --refs) -- ./deploy
 ```
 
-`env` and `run` give every setting in `example.env` a value: the stored one,
-or else `example.env`'s default. They also include stored settings that
-`example.env` doesn't list.
-
 ## Loading settings with direnv
 
-`secrets envrc` prints a block like this, with the method and names you give:
+`secrets envrc -m doc -v Private -d myproject` prints a block like this:
 
 ```bash
 # The command `secrets envrc` created this file. direnv uses this script to
@@ -184,22 +165,23 @@ if ! has secrets; then
     return 0
 fi
 
-# Load the settings into this shell. direnv loads the settings again after
-# `secrets set` or `secrets import`. If you change a value in the 1Password
-# app, use `direnv reload`.
+# With SECRETS_CACHE=remote, reload when OP_BIOMETRIC_UNLOCK_ENABLED switches
+# between the Mac and a phone. The secrets repo's docs/is-remote.lua sets it in
+# this file for the Rex terminal; direnv sources the file before .envrc.
+if [[ "${SECRETS_CACHE:-}" == "remote" ]]; then
+    watch_file "${XDG_CONFIG_HOME:-$HOME/.config}/direnv/lib/is-remote.sh"
+fi
+
+# Load the settings into this shell. With SECRETS_CACHE=remote in .envrc.local,
+# when you work from a phone (OP_BIOMETRIC_UNLOCK_ENABLED=0) secrets asks for
+# the 1Password password once, then keeps the values in memory (secrets agent)
+# until they expire. direnv loads the settings again after `secrets set` or
+# `secrets import`, and when the values expire. If you change a value in the
+# 1Password app, use `direnv reload`.
 eval "$(secrets env --direnv)"
 ```
 
-`secrets env --direnv` first prints a `watch_file` line, so direnv reloads
-when `example.env` or the `file` method's settings file changes, or when `secrets set` or
-`secrets import` changes a setting (they rewrite `.git/secrets_/changed`,
-which holds no secrets: 1Password has no file to watch). After changes in
-the 1Password app, run `direnv reload`. The `watch_file` line comes before
-the settings are read, so it still applies if reading fails; the settings
-are printed all together or not at all. If 1Password is locked and you
-cancel, direnv shows the error and loads no settings.
-
-### Settings for this machine
+### Settings only for this machine
 
 The block loads `.envrc.local`, if there is one, after it sets the method
 and 1Password names and before it loads the settings, so it can override
@@ -224,6 +206,15 @@ export OP_ACCOUNT=my.1password.com
 # settings. Until you move the settings, secrets commands stop and show the
 # mv command that moves them.
 # export SECRETS_LOCATION=home
+
+# SECRETS_CACHE selects when the 1Password methods keep the values in memory
+# (in `secrets agent`), so that 1Password does not ask for each load:
+#   off     never (default)
+#   remote  when Touch ID cannot reach you (OP_BIOMETRIC_UNLOCK_ENABLED=0)
+#   always  always
+# The values expire after SECRETS_CACHE_IDLE without use (default 30m), or
+# SECRETS_CACHE_MAX after secrets got them (default 2h).
+# export SECRETS_CACHE=remote
 ```
 
 `OP_ACCOUNT` tells `op` which 1Password account to use. You need it when you
@@ -281,102 +272,67 @@ if ! has secrets; then
 fi
 ```
 
-Your editor, dependency install scripts and AI agents started from the shell
-then don't get the secrets, and with the 1Password methods each
-`secrets run` asks 1Password, so you approve each use. `.envrc` is
-committed, so the scope applies to everyone who clones the project. The
-default, `--scope shell`, prints the block shown at the start of this
-section.
+### Working from a phone or another device
 
-## Methods
+With the 1Password methods, `op` unlocks with Touch ID on the Mac. When you
+work in a terminal on the Mac from another device, such as a phone, Touch ID
+can't reach you, so `op` asks for the 1Password password instead.
 
-### file
+`SECRETS_CACHE` makes `secrets env` and `secrets run` keep the values in
+memory for a while, so you type the password less often. Set it in
+`.envrc.local` or your shell profile:
 
-The settings file is `.git/secrets_/.env` (in a worktree, under the common
-git directory), or `.git/secrets_/DIR/.env` for a project in subdirectory
-`DIR`. `secrets` reads and writes it there directly. Because it's inside
-`.git`, `git clean -fxd` can't delete it, git can't commit it, and every
-worktree shares it: a new worktree needs no `import`.
-
-`import` creates it from `example.env` (mode 600), appends settings new to
-`example.env`, and lists the ones still empty. A plain `./.env` is moved
-into place, never overwritten; if both exist and differ, it stops and asks
-you to merge them. `set` refuses to replace a quoted value that spans
-several lines. Edit `.git/secrets_/.env` in any editor too.
-
-#### Storing the file elsewhere
-
-`.git/secrets_/.env` lives wherever the repo does. When others can reach
-the repo, such as sandboxed users of a shared folder, keep the settings in
-your home directory instead with `$SECRETS_LOCATION`:
-
-| `SECRETS_LOCATION` | Settings file |
+| `SECRETS_CACHE` | Keeps the values |
 |---|---|
-| `git` (default; also unset or empty) | `.git/secrets_/.env` |
-| `home` | `$XDG_STATE_HOME/secrets/REPO-HASH.env`, or `~/.local/state/secrets/REPO-HASH.env` when `XDG_STATE_HOME` isn't set |
+| `off` (default; also unset or empty) | Never |
+| `remote` | When Touch ID can't reach you: `OP_BIOMETRIC_UNLOCK_ENABLED=0` |
+| `always` | Always, which also saves Touch ID prompts on the Mac |
 
-Where you keep secrets is your choice, not the project's, so set it outside
-the committed `.envrc`:
+The first load signs in with the password, gets the values, and gives a
+copy to `secrets agent`, a process that holds them in memory. Whenever
+`OP_BIOMETRIC_UNLOCK_ENABLED=0`, every `secrets` command that asks 1Password
+runs `op signin` itself first, and keeps the session to itself: it never
+reaches the shell. Later loads get the values from the agent without asking
+1Password. A copy expires after `SECRETS_CACHE_IDLE` without use (default
+`30m`), or `SECRETS_CACHE_MAX` after it was fetched (default `2h`),
+whichever is first. Durations are written like `90s`, `30m`, `2h` or
+`1h30m`.
 
-| For | Set |
-|---|---|
-| Every repo on this machine | `export SECRETS_LOCATION=home` in your shell profile |
-| One repo | The same line in its `.envrc.local` |
-| Every repo but one | `home` in your shell profile, `export SECRETS_LOCATION=git` in that repo's `.envrc.local` |
-| One command | `SECRETS_LOCATION=home secrets run -- COMMAND` |
+- Idle expiry only drops the agent's copy: shells that loaded the settings
+  keep them, and the next shell asks again.
+- At the maximum, the agent also rewrites the file direnv watches, so every
+  shell reloads and asks again.
+- `secrets set` and `secrets import` drop the copy, so the next load gets
+  the new values.
+- With `remote`, a load on the Mac (Touch ID available) drops the copy.
+- The `file` method is never cached: it has no password to save.
 
-The state directory is per machine: unlike `~/.config`, it isn't usually
-synced or kept in a dotfiles repo. To use another directory, such as an
-encrypted volume, set `XDG_STATE_HOME`.
+`secrets` starts the agent when it first has values to keep, and the agent
+stops once it holds nothing. Versions of `secrets` that speak the same
+protocol share one agent; others run their own beside it, and `set` and
+`import` clear the copy from each. `secrets agent status` shows what it holds
+(never values), and `secrets agent stop` drops everything. The agent runs
+only on macOS and Linux.
 
-One directory serves every repo: each settings file is named for its repo,
-as `REPO-HASH.env`, where `REPO` is the repo's directory name and `HASH` is
-the first 32 hex digits of the SHA-256 of its path. A project in
-subdirectory `DIR` gets `REPO-DIR-HASH.env`, hashing the project's path.
-Worktrees share the main repo's file. Next to each is `REPO-HASH.changed`
-(which direnv watches). The script below prints the file's name:
+What sets `OP_BIOMETRIC_UNLOCK_ENABLED`, which 1Password's `op` also reads,
+is up to you. [`is-remote.lua`](docs/is-remote.lua) sets it for the Rex
+terminal, in a file direnv loads before every `.envrc`, and the block
+`secrets envrc` prints reloads when it changes, if `SECRETS_CACHE=remote`.
+With another terminal, or over SSH, set it your own way.
 
-```bash
-repo="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
-echo "$(basename "$repo")-$(printf '%s' "$repo" | shasum -a 256 | cut -c1-32).env"
-```
+What the agent protects, and what it doesn't:
 
-`import` creates the directory (mode 700). Changing `SECRETS_LOCATION`
-doesn't move existing settings: while the settings file is in the other
-location and not the chosen one, every command stops and prints the `mv`
-command that moves it. Moving or renaming the repo changes the file's
-name; move the file yourself, or run `import` again.
-
-Nothing makes `./.env`. Since other tools (editors, dotenv loaders, Docker
-Compose) would read a `./.env` in place of the settings file, every command
-refuses while one exists, unless it is a link to the settings file: run
-`import` to move a plain one into place, and delete anything else.
-
-### environment
-
-Each setting is a secret in the
-[1Password Environment](https://www.1password.dev/environments) named by
-`-e`/`$ONEPASSWORD_ENVIRONMENT` (a name or, if two share a name, an ID).
-`import` creates the Environment if needed. A secret has no room for an
-explanation; `example.env` stays the record.
-
-### document
-
-Each setting is a concealed field of one Secure Note, labelled with the
-setting's name, in vault `-v`/`$ONEPASSWORD_VAULT`. `import` tags the note
-`op-doc` and `secrets` never changes a note without that tag.
-
-## Security
-
-- Secret values never appear in command arguments (visible in `ps`) or
-  temporary files: they travel through pipes.
-- `secrets env` refuses to print to a terminal, and `list` and `get` never
-  print values unless asked (`get -r`).
-- Settings loaded by `.envrc` are in your shell's environment: every program
-  started from it can read them. `secrets run` and `op run` limit them to
-  one command.
-- Moving secrets from a plain `.env` into 1Password doesn't remove old
-  copies from backups. Rotate secrets that matter.
+- Values are never written to disk. The agent encrypts them in memory
+  (XChaCha20-Poly1305) with a random key it makes at start-up and never
+  writes out. The key is in memory that's locked, so it's never swapped,
+  and on Linux left out of core dumps. So swap, or a crash dump written by
+  systemd-coredump or apport, holds only ciphertext. The agent also turns
+  off core dumps and refuses debuggers where the system allows.
+- Values are in plain text only briefly, while a request is answered, and
+  are then overwritten.
+- Its socket is in a directory only you can use, and it answers only your
+  user. Any program running as you can still ask it for the values, as it
+  could read a file of yours.
 
 ## Agent skill
 
@@ -394,8 +350,6 @@ curl -fsSL https://raw.githubusercontent.com/webcoyote/secrets/main/skills/secre
     -o ~/.claude/skills/secrets/SKILL.md
 ```
 
-or for one project, in `.claude/skills/secrets/SKILL.md` there.
-
 ## Developing
 
 ```bash
@@ -405,8 +359,11 @@ scripts/run ARGS     # rebuild if needed, then run it
 cargo test
 ```
 
-This repo's `example.env` is a sample to try the tool on, and `.envrc` puts
-`target/release` on your `PATH` and loads the sample with the `file` method.
+> [!NOTE]
+> This tool was created based on exploratory work done in
+> [env-secrets-compared](https://github.com/webcoyote/env-secrets-compared):
+> it compares the three methods (security, offline use, sharing, editing) and
+> does the same with short shell scripts and no build step.
 
 ## License
 

@@ -10,6 +10,9 @@
 //! stores the values. Secret values never appear in command arguments or
 //! temporary files: they travel through pipes.
 
+mod agent;
+mod cache;
+mod config;
 mod document;
 mod environment;
 mod file;
@@ -168,8 +171,34 @@ Unstored settings get example.env's default. Won't print to a terminal.
     #[command(after_help = "\
 file method: the settings file in the location SECRETS_LOCATION chooses
   (git or home), if it exists. Prints nothing when it doesn't, and for the
-  1Password methods, which have no file. Never prints values.")]
-    Location,
+  1Password methods, which have no file. Never prints values.
+--name: for scripts that keep their own files per project, such as a cache:
+  REPO-HASH, or REPO-DIR-HASH for a project in subdirectory DIR, as the
+  settings files in home are named.
+--watch: for a cache, so it can tell when it's out of date: example.env,
+  the file `secrets set` and `secrets import` rewrite after a change, and
+  with the file method, the settings file.")]
+    Location {
+        /// Print the name of this project's files: REPO-HASH (any method)
+        #[arg(short, long, conflicts_with = "watch")]
+        name: bool,
+        /// Print the files `secrets env --direnv` watches, one per line
+        #[arg(short, long)]
+        watch: bool,
+    },
+
+    /// Keep 1Password values in memory for a while: see SECRETS_CACHE
+    #[command(after_help = "\
+With SECRETS_CACHE=remote (when OP_BIOMETRIC_UNLOCK_ENABLED=0) or always,
+`secrets env` and `secrets run` keep the 1Password methods' values in this
+agent, in memory, and use them until they expire: after SECRETS_CACHE_IDLE
+without use (default 30m), or SECRETS_CACHE_MAX after they were fetched
+(default 2h). secrets starts the agent when needed; it stops when it holds
+nothing.")]
+    Agent {
+        #[command(subcommand)]
+        action: AgentCmd,
+    },
 
     /// Print a .envrc block that loads the settings: secrets envrc >> .envrc
     #[command(after_help = "\
@@ -185,6 +214,13 @@ for a project in a subdirectory, its path in the repo: myrepo-web-api.
         scope: Scope,
     },
 
+    /// List the variables secrets reads, with their values
+    #[command(after_help = "\
+Every environment variable secrets reads that you can set: its value, or
+default, and what it does. None holds a secret. Set them in .envrc.local,
+your shell profile, or for one command: SECRETS_CACHE=off secrets env")]
+    Config,
+
     /// Print a sample .envrc.local, for settings kept out of git: secrets local > .envrc.local
     #[command(after_help = "\
 The block `secrets envrc` prints loads .envrc.local, if there is one, after
@@ -192,6 +228,17 @@ its own settings. The sample sets OP_ACCOUNT, the 1Password account op uses,
 to $OP_ACCOUNT, else my.1password.com. Keep the file out of git: a
 .gitignore line `.env*` covers it.")]
     Local,
+}
+
+#[derive(Subcommand)]
+enum AgentCmd {
+    /// Show what the agent holds (never values)
+    Status,
+    /// Drop every value and stop the agent
+    Stop,
+    /// Run the agent (secrets starts it when needed)
+    #[command(hide = true)]
+    Serve,
 }
 
 /// Which processes `secrets envrc`'s block gives the settings to.
@@ -307,7 +354,16 @@ fn local(account: Option<String>) -> String {
          # If you change SECRETS_LOCATION, the secrets tool does not move the\n\
          # settings. Until you move the settings, secrets commands stop and show the\n\
          # mv command that moves them.\n\
-         # export SECRETS_LOCATION=home\n",
+         # export SECRETS_LOCATION=home\n\
+         \n\
+         # SECRETS_CACHE selects when the 1Password methods keep the values in memory\n\
+         # (in `secrets agent`), so that 1Password does not ask for each load:\n\
+         #   off     never (default)\n\
+         #   remote  when Touch ID cannot reach you (OP_BIOMETRIC_UNLOCK_ENABLED=0)\n\
+         #   always  always\n\
+         # The values expire after SECRETS_CACHE_IDLE without use (default 30m), or\n\
+         # SECRETS_CACHE_MAX after secrets got them (default 2h).\n\
+         # export SECRETS_CACHE=remote\n",
         file::quote_value(&account)
     )
 }
@@ -356,15 +412,25 @@ fn envrc(cli: &Cli, project: &Project, scope: Scope) -> Result<String> {
                  \x20   log_error \"secrets not found: install it to load this project's settings\"\n\
                  \x20   return 0\n\
                  fi\n\
+                 \n\
+                 # With SECRETS_CACHE=remote, reload when OP_BIOMETRIC_UNLOCK_ENABLED switches\n\
+                 # between the Mac and a phone. The secrets repo's docs/is-remote.lua sets it in\n\
+                 # this file for the Rex terminal; direnv sources the file before .envrc.\n\
+                 if [[ \"${SECRETS_CACHE:-}\" == \"remote\" ]]; then\n\
+                 \x20   watch_file \"${XDG_CONFIG_HOME:-$HOME/.config}/direnv/lib/is-remote.sh\"\n\
+                 fi\n\
                  \n",
             );
             out.push_str(if matches!(cli.method, Method::File) {
                 "# Load the settings into this shell. direnv loads the settings again when\n\
                  # you change the settings file, or after `secrets set` or `secrets import`.\n"
             } else {
-                "# Load the settings into this shell. direnv loads the settings again after\n\
-                 # `secrets set` or `secrets import`. If you change a value in the 1Password\n\
-                 # app, use `direnv reload`.\n"
+                "# Load the settings into this shell. With SECRETS_CACHE=remote in .envrc.local,\n\
+                 # when you work from a phone (OP_BIOMETRIC_UNLOCK_ENABLED=0) secrets asks for\n\
+                 # the 1Password password once, then keeps the values in memory (secrets agent)\n\
+                 # until they expire. direnv loads the settings again after `secrets set` or\n\
+                 # `secrets import`, and when the values expire. If you change a value in the\n\
+                 # 1Password app, use `direnv reload`.\n"
             });
             out.push_str("eval \"$(secrets env --direnv)\"\n");
         }
@@ -380,6 +446,25 @@ fn envrc(cli: &Cli, project: &Project, scope: Scope) -> Result<String> {
         ),
     }
     Ok(out)
+}
+
+/// The files `secrets env --direnv` watches: example.env, the stamp `set`
+/// and `import` rewrite, and the method's own (the file method's settings
+/// file). Reads no values.
+fn watch_files(cli: &Cli, project: &Project) -> Result<Vec<std::path::PathBuf>> {
+    let mut files = vec![project.example.path.clone(), project.stamp()?];
+    if let Method::File = cli.method {
+        files.extend(file::FileStore { project }.watch_files());
+    }
+    Ok(files)
+}
+
+/// After `set` or `import` changes STORE, drop the agent's copy of its
+/// values, so the next load fetches them again.
+fn forget_cached(project: &Project, store: &dyn Store) {
+    if let Ok(key) = cache::key(project, store) {
+        agent::forget(&key);
+    }
 }
 
 fn check_name(name: &str) -> Result<()> {
@@ -405,8 +490,7 @@ fn all_names(project: &Project, stored: &[(String, String)]) -> Vec<String> {
 }
 
 /// Every setting with its value: the stored value, else example.env's default.
-fn resolve(project: &Project, store: &dyn Store) -> Result<Vec<(String, String)>> {
-    let stored = store.stored()?;
+fn resolve(project: &Project, stored: Vec<(String, String)>) -> Result<Vec<(String, String)>> {
     let names = all_names(project, &stored);
     let mut defaults = source_values(&[&project.example.path], &project.example.names())?;
     Ok(names
@@ -427,6 +511,17 @@ fn run(cli: Cli) -> Result<()> {
         print!("{}", local(std::env::var("OP_ACCOUNT").ok()));
         return Ok(());
     }
+    if let Cmd::Config = &cli.command {
+        config::print();
+        return Ok(());
+    }
+    if let Cmd::Agent { action } = &cli.command {
+        return match action {
+            AgentCmd::Status => agent::status(),
+            AgentCmd::Stop => agent::stop(),
+            AgentCmd::Serve => agent::serve(),
+        };
+    }
     let project = Project::find()?;
     if let Cmd::Describe { name } = &cli.command {
         print!("{}", project.example.comment(name));
@@ -436,7 +531,17 @@ fn run(cli: Cli) -> Result<()> {
         print!("{}", envrc(&cli, &project, *scope)?);
         return Ok(());
     }
-    if let Cmd::Location = &cli.command {
+    if let Cmd::Location { name: true, .. } = &cli.command {
+        println!("{}", project.file_name()?);
+        return Ok(());
+    }
+    if let Cmd::Location { watch: true, .. } = &cli.command {
+        for file in watch_files(&cli, &project)? {
+            println!("{}", file.display());
+        }
+        return Ok(());
+    }
+    if let Cmd::Location { .. } = &cli.command {
         if let Method::File = cli.method {
             let env_file = project.store_paths()?.env_file;
             if env_file.is_file() {
@@ -446,11 +551,13 @@ fn run(cli: Cli) -> Result<()> {
         return Ok(());
     }
     let store = open_store(&cli, &project)?;
+    let is_file = matches!(cli.method, Method::File);
 
     match &cli.command {
         Cmd::Import { force } => {
             store.import(*force)?;
             project.touch_stamp()?;
+            forget_cached(&project, store.as_ref());
         }
 
         Cmd::List => {
@@ -526,6 +633,7 @@ fn run(cli: Cli) -> Result<()> {
             let comment = project.example.comment(&name);
             store.set(&name, &mut || ui::read_value(&name, &comment))?;
             project.touch_stamp()?;
+            forget_cached(&project, store.as_ref());
         }
 
         Cmd::Env { refs: true, .. } => print!("{}", store.refs()?),
@@ -541,9 +649,7 @@ fn run(cli: Cli) -> Result<()> {
                 ));
             }
             if *direnv {
-                let mut files = vec![project.example.path.clone(), project.stamp()?];
-                files.extend(store.watch_files());
-                let files: Vec<String> = files
+                let files: Vec<String> = watch_files(&cli, &project)?
                     .iter()
                     .map(|f| sh_quote(&f.to_string_lossy()))
                     .collect();
@@ -551,14 +657,16 @@ fn run(cli: Cli) -> Result<()> {
                 std::io::Write::flush(&mut std::io::stdout())?;
             }
             // Every value is read before any is printed: all or nothing
-            let values = resolve(&project, store.as_ref())?;
+            let stored = cache::stored(&project, store.as_ref(), is_file)?;
+            let values = resolve(&project, stored)?;
             for (name, value) in values {
                 println!("export {name}={}", sh_quote(&value));
             }
         }
 
         Cmd::Run { command } => {
-            let values = resolve(&project, store.as_ref())?;
+            let stored = cache::stored(&project, store.as_ref(), is_file)?;
+            let values = resolve(&project, stored)?;
             let mut cmd = std::process::Command::new(&command[0]);
             cmd.args(&command[1..]).envs(values);
             #[cfg(unix)]
@@ -579,7 +687,12 @@ fn run(cli: Cli) -> Result<()> {
             println!("{}", ui::pick(&project.example, &names, *new)?);
         }
 
-        Cmd::Describe { .. } | Cmd::Envrc { .. } | Cmd::Local | Cmd::Location => {
+        Cmd::Agent { .. }
+        | Cmd::Config
+        | Cmd::Describe { .. }
+        | Cmd::Envrc { .. }
+        | Cmd::Local
+        | Cmd::Location { .. } => {
             unreachable!("handled above")
         }
     }

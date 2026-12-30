@@ -20,3 +20,6 @@ sha2 = "0.11.3"
 [target.'cfg(unix)'.dependencies]
 # SIGPIPE's default action, restored in main
 libc = "0.2"
+# secrets agent: values encrypted in memory, with a key it never writes out
+chacha20poly1305 = "0.10"
+zeroize = "1"

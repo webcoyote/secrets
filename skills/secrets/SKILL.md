@@ -34,7 +34,10 @@ messages.
   and set/empty/missing only), `secrets describe NAME`,
   `secrets -m doc env --refs` (`op://` references), `secrets location` (the
   settings file's path, not its contents), `secrets envrc`,
-  `secrets local`.
+  `secrets local`, `secrets agent status` (what the agent holds, not
+  values), `secrets config` (the variables that configure `secrets`).
+- Don't set `SECRETS_CACHE` or stop the agent (`secrets agent stop`) unless
+  the user asks: they're the user's choices.
 - To check whether a setting has a value, use `secrets list` or
   `secrets get NAME`, not its value.
 

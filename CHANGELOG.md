@@ -16,7 +16,25 @@ All notable changes to `secrets`.
   in the other location, commands stop and show how to move them.
   `secrets local` shows it.
 - `secrets location` prints the file method's settings file path, or nothing
-  when there's none.
+  when there's none. `--name` prints the name of the project's files outside
+  the repo (`<repo>-<hash>`), and `--watch` the files `secrets env --direnv`
+  watches, for scripts that keep their own copy of the settings.
+- `SECRETS_CACHE` keeps the 1Password methods' values in memory, in
+  `secrets agent`, so loading them doesn't ask 1Password each time: `remote`
+  when Touch ID can't reach you (`OP_BIOMETRIC_UNLOCK_ENABLED=0`), or
+  `always`. Off by default. A copy expires after `SECRETS_CACHE_IDLE` without
+  use (default 30m) or `SECRETS_CACHE_MAX` after it was fetched (default
+  2h); `set` and `import` drop it. When remote, `secrets` signs in with the
+  password itself, so the 1Password session never reaches the shell.
+  The agent encrypts values in memory with a key that's never swapped or
+  (on Linux) dumped. Each protocol version runs its own agent, so different
+  versions of `secrets` don't replace each other's.
+  `secrets agent status` and `stop` manage the agents, which `secrets`
+  starts when needed. macOS and Linux only. `docs/` shows how to use it when
+  working from a phone.
+
+- `secrets config` lists every variable `secrets` reads that you can set,
+  with its value or default and what it does, and flags invalid values.
 
 ### Removed
 
