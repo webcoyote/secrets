@@ -236,3 +236,17 @@ fn a_value_with_line_breaks_stays_on_one_line() {
     let file = fs::read_to_string(f.repo.join(".git/secrets_/.env")).unwrap();
     assert_eq!(file.lines().count(), 3, "{file}");
 }
+
+#[test]
+fn import_makes_the_settings_directory_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new("dir", "# A token\nTOKEN=\n");
+    let dir = f.repo.join(".git/secrets_");
+    fs::create_dir(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    let out = f.run(&["import"], "");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let mode = |p: &std::path::Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&dir), 0o700);
+    assert_eq!(mode(&dir.join(".env")), 0o600);
+}

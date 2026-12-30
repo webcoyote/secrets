@@ -24,12 +24,21 @@ pub struct FileStore<'a> {
 
 impl FileStore<'_> {
     /// The settings file (see Project::store_paths), its directory created
-    /// if needed, with that directory's symbolic links resolved.
+    /// if needed, with that directory's symbolic links resolved. The
+    /// directory is made private (mode 700) even if it was there already,
+    /// with other permissions.
     fn created_env_file(&self) -> Result<PathBuf> {
         let paths = self.project.store_paths()?;
         create_private_dir(&paths.dir)?;
+        let dir = fs::canonicalize(&paths.dir)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+                .with_context(|| format!("Can't make {} private", dir.display()))?;
+        }
         let name = paths.env_file.file_name().context("no file name")?;
-        Ok(fs::canonicalize(&paths.dir)?.join(name))
+        Ok(dir.join(name))
     }
 
     /// Refuses when there's no settings file in the location

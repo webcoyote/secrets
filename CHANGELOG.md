@@ -79,6 +79,9 @@ All notable changes to `secrets`.
   `$'...\n...'`. It was written over several lines, and when one of them
   looked like another setting's (`NAME=...`), setting that one replaced the
   line and broke the file.
+- The file method's `import` makes the settings directory private (mode
+  700) when it already exists with other permissions, not only when it
+  creates it.
 
 ## [0.3.2] - 2026-12-28
 
